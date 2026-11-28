@@ -35,7 +35,9 @@ _LANES: Final = ("skills", "evals", "environments", "models")
 _MODES: Final = ("supervised", "auto")
 _GPUS: Final = ("auto", "L4", "G4", "A100", "H100")
 _TRAIN_MODES: Final = ("sft", "rl")
-_SKIP_NAMES: Final = frozenset({".DS_Store", ".git", ".venv", "__pycache__", ".netrc"})
+_SKIP_NAMES: Final = frozenset(
+    {".DS_Store", ".git", ".ssh", ".venv", "__MACOSX", "__pycache__", ".netrc"}
+)
 # Matches uplift-factory Job.Material: strip secrets & macOS metadata while keeping
 # safe .env.example / .env.sample / .env.template fixtures for :environments repos.
 _SECRET_RE: Final = re.compile(
@@ -56,7 +58,8 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
         raise UsageError(f"Materials path does not exist: {path}")
 
     root = path.resolve()
-    files: list[tuple[str, Path]] = []
+    files: list[tuple[str, Path, int]] = []
+    total_unpacked = 0
     for item in sorted(root.rglob("*")):
         rel = item.relative_to(root)
         if any(_should_skip(part) for part in rel.parts):
@@ -64,7 +67,15 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
         if item.is_symlink():
             continue
         if item.is_file():
-            files.append((rel.as_posix(), item))
+            file_size = item.stat().st_size
+            total_unpacked += file_size
+            if total_unpacked > MAX_UNPACKED_INTAKE_BYTES:
+                raise CommandError(
+                    "materials_too_large",
+                    f"Materials folder exceeds the 25 MiB ({MAX_UNPACKED_INTAKE_BYTES:,} byte) "
+                    "unpacked safety limit.",
+                )
+            files.append((rel.as_posix(), item, file_size))
 
     if not files:
         raise UsageError(f"Materials folder contains no packable files: {path}")
@@ -72,9 +83,9 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
     buf = io.BytesIO()
     with (
         gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz,
-        tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tf,
+        tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf,
     ):
-        for rel_posix, full_path in files:
+        for rel_posix, full_path, _size in files:
             data = full_path.read_bytes()
             info = tarfile.TarInfo(name=rel_posix)
             info.size = len(data)
@@ -128,6 +139,13 @@ def _validate_existing_tgz(raw: bytes) -> None:
                 parts = Path(name).parts
                 if name.startswith("/") or ".." in parts or "\\" in name:
                     raise UsageError(f"Materials archive contains unsafe path: {member.name}")
+                blocked = next((part for part in parts if _should_skip(part)), None)
+                if blocked is not None:
+                    raise UsageError(
+                        "Materials archive contains sensitive or disallowed entry "
+                        f"({member.name}); remove secrets, private keys, .git, "
+                        "and macOS metadata before uploading."
+                    )
                 if member.isfile():
                     total_unpacked += member.size
                     if total_unpacked > MAX_UNPACKED_INTAKE_BYTES:

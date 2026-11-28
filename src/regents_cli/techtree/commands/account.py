@@ -69,11 +69,14 @@ def verify_and_inspect_archive(
             "schema": None,
             "line": None,
             "verdict": None,
+            "inference_prompt_mode": None,
+            "serve_files": [],
             "rerun_test": None,
         }
 
     manifest: dict[str, Any] | None = None
     rerun_test: dict[str, Any] | None = None
+    serve_files: list[str] = []
     file_count = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:gz") as tf:
@@ -84,6 +87,8 @@ def verify_and_inspect_archive(
                 parts = Path(member.name).parts
                 norm = "/".join(parts)
                 rel = "/".join(parts[1:]) if len(parts) > 1 else norm
+                if rel.startswith("serve/") or norm.startswith("serve/"):
+                    serve_files.append(rel if rel.startswith("serve/") else norm)
                 if rel == "manifest.json" or norm == "manifest.json":
                     extracted = tf.extractfile(member)
                     if extracted is not None:
@@ -102,6 +107,15 @@ def verify_and_inspect_archive(
             f"Verified SHA-256, but archive inspection failed: {exc}",
         ) from None
 
+    prompt_mode: str | None = None
+    if isinstance(rerun_test, dict):
+        training = rerun_test.get("training")
+        raw_mode = rerun_test.get("inference_prompt_mode") or (
+            training.get("inference_prompt_mode") if isinstance(training, dict) else None
+        )
+        if isinstance(raw_mode, str) and raw_mode:
+            prompt_mode = raw_mode
+
     return {
         "sha256": actual_sha,
         "sha256_verified": True,
@@ -110,6 +124,8 @@ def verify_and_inspect_archive(
         "schema": manifest.get("schema") if manifest else None,
         "line": manifest.get("line") if manifest else None,
         "verdict": manifest.get("verdict") if manifest else None,
+        "inference_prompt_mode": prompt_mode,
+        "serve_files": sorted(serve_files),
         "rerun_test": rerun_test,
     }
 
@@ -137,8 +153,28 @@ def _download_signed_bytes(
             # SECURITY: never follow redirects on signed requests or binary downloads.
             response = session.send(req, stream=True, follow_redirects=False)
             try:
+                if response.status_code != 200:
+                    err_chunks: list[bytes] = []
+                    err_total = 0
+                    for chunk in response.iter_bytes():
+                        err_chunks.append(chunk)
+                        err_total += len(chunk)
+                        if err_total > 1024 * 1024:
+                            break
+                    err_body = b"".join(err_chunks)
+                    headers = {
+                        k: v
+                        for k, v in response.headers.items()
+                        if k.lower() not in _ENCODING_HEADERS
+                    }
+                    answer(httpx.Response(response.status_code, headers=headers, content=err_body))
+                    raise CommandError(
+                        "download_failed",
+                        f"{base}{path} returned HTTP {response.status_code}.",
+                    )
+
                 encoding = response.headers.get("content-encoding", "").strip().lower()
-                if response.status_code == 200 and encoding not in {"", "identity"}:
+                if encoding not in {"", "identity"}:
                     raise CommandError(
                         "unexpected_content_encoding",
                         f"Refused package response with unexpected Content-Encoding: {encoding!r}.",
@@ -163,13 +199,6 @@ def _download_signed_bytes(
             exit_code=EXIT_UNREACHABLE,
         ) from None
 
-    if response.status_code != 200:
-        headers = {k: v for k, v in response.headers.items() if k.lower() not in _ENCODING_HEADERS}
-        answer(httpx.Response(response.status_code, headers=headers, content=body))
-        raise CommandError(
-            "download_failed",
-            f"{base}{path} returned HTTP {response.status_code}.",
-        )
     return body
 
 
@@ -200,34 +229,73 @@ def _render_panel(
     rerun_test = inspection.get("rerun_test") or project.get("rerun_test")
     if isinstance(rerun_test, dict):
         training = rerun_test.get("training")
+        prompt_mode = rerun_test.get("inference_prompt_mode") or (
+            training.get("inference_prompt_mode") if isinstance(training, dict) else None
+        )
         if isinstance(training, dict):
-            prompt_mode = training.get("inference_prompt_mode")
             mode = training.get("mode")
             verified = rerun_test.get("source_verified") is True
             grid.add_row("Training mode", str(mode or "unknown"))
             grid.add_row("Source weights", "verified" if verified else "unverified")
-            if prompt_mode == "no_skill":
-                blocks.append(
-                    Text(
-                        "\nPrompt Alignment Law (no_skill): trained WITHOUT SKILL.md — "
-                        "do not re-attach a Skill prompt when serving this adapter.",
-                        style="bold yellow",
-                    )
-                )
-            elif prompt_mode == "with_skill":
-                blocks.append(
-                    Text(
-                        "\nPrompt Alignment Law (with_skill): trained WITH SKILL.md — "
-                        "keep the exact training Skill prompt attached at inference.",
-                        style="bold cyan",
-                    )
-                )
         elif rerun_test.get("kind") == "environment":
             tasks = rerun_test.get("tasks") or []
             grid.add_row("Sound tasks", str(len(tasks)))
         elif rerun_test.get("kind") == "eval":
             cases = rerun_test.get("cases") or []
             grid.add_row("Reviewed cases", str(len(cases)))
+
+        if prompt_mode == "no_skill":
+            blocks.append(
+                Text(
+                    "\nPrompt Alignment Law (no_skill): trained WITHOUT SKILL.md — "
+                    "do not re-attach a Skill prompt when serving this adapter.",
+                    style="bold yellow",
+                )
+            )
+        elif prompt_mode == "with_skill":
+            blocks.append(
+                Text(
+                    "\nPrompt Alignment Law (with_skill): trained WITH SKILL.md — "
+                    "keep the exact training Skill prompt attached at inference.",
+                    style="bold cyan",
+                )
+            )
+
+        replacement = rerun_test.get("replacement")
+        if isinstance(replacement, dict):
+            monthly = replacement.get("monthly_savings_usd")
+            monthly_str = (
+                f"est_savings=${monthly:,.0f}/mo"
+                if isinstance(monthly, (int, float))
+                else (f"est_savings=${monthly}/mo" if monthly is not None else None)
+            )
+            parts_roi = [
+                f"speedup={replacement['speedup_x']}x" if replacement.get("speedup_x") else None,
+                (
+                    f"tokens={replacement['token_reduction_x']}x fewer"
+                    if replacement.get("token_reduction_x")
+                    else None
+                ),
+                monthly_str,
+                replacement.get("recommendation"),
+            ]
+            summary_roi = " · ".join(str(p) for p in parts_roi if p)
+            if summary_roi:
+                grid.add_row("Replacement ROI", summary_roi)
+
+        gate0 = rerun_test.get("gate0")
+        if isinstance(gate0, dict):
+            candidates = gate0.get("candidates") or []
+            verdict_g0 = (
+                "cheaper model/Skill sufficient"
+                if gate0.get("cheaper_option_sufficient") is True
+                else ("training qualified" if gate0.get("qualified") is True else "reviewed")
+            )
+            grid.add_row("Gate 0", f"{verdict_g0} ({len(candidates)} candidates)")
+
+    serve_files = inspection.get("serve_files") or []
+    if serve_files:
+        grid.add_row("Serve pack", ", ".join(serve_files))
 
     return [
         Panel(
@@ -313,6 +381,10 @@ def project_package(
     }
     if inspect_archive:
         payload["rerun_test"] = inspection.get("rerun_test") or project.get("rerun_test")
+        if inspection.get("inference_prompt_mode"):
+            payload["inference_prompt_mode"] = inspection["inference_prompt_mode"]
+        if inspection.get("serve_files"):
+            payload["serve_files"] = inspection["serve_files"]
 
     shared = [*(["--base-url", base_url] if base_url else []), *(["--json"] if as_json else [])]
     steps: list[Step] = [
