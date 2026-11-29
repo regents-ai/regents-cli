@@ -13,6 +13,7 @@ check:
 	# The ReleaseCore names the engines this build ships: an engine lock changed without
 	# rebuilding the catalog and the ReleaseCore fails here.
 	uv run scripts/techtree/verify_release_core.py
+	uv run scripts/verify_defend_invariants.py
 	uv run scripts/check_wheel.py
 
 # Before each release, on the founder's machine: every gate, and the lock's sha256 for each

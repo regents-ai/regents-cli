@@ -15,6 +15,7 @@ from rich_click import RichCommand
 from regents_cli import browser, next_steps, output, siwa
 from regents_cli.agent_hosts import browser_command, mcp_command
 from regents_cli.auth import auth_group
+from regents_cli.defend import defend_group
 from regents_cli.doctor_all import doctor_all_command
 from regents_cli.errors import (
     EXIT_CANCELLED,
@@ -97,6 +98,7 @@ def root() -> click.Group:
     )
     group.add_command(auth_group(auth_sites))
     group.add_command(overview_command(platforms))
+    group.add_command(defend_group())
     for platform in platforms:
         group.add_command(platform_group(platform, custom_groups.pop(platform.name, None)))
     for custom in custom_groups.values():
