@@ -228,6 +228,8 @@ def _next(steps: Sequence[Step]) -> RenderableType:
 
 def _renderable(value: Any) -> RenderableType:
     if isinstance(value, dict):
+        if _is_markdown_document(value):
+            return _markdown_document(value)
         return _summary(value)
     if _is_checks(value):
         return checks(
@@ -369,6 +371,32 @@ def _is_checks(value: Any) -> bool:
             for row in value
         )
     )
+
+
+def _is_markdown_document(value: dict[str, Any]) -> bool:
+    """Single-document answers such as `{title, markdown}` or `{page, path, title, markdown}`."""
+    md = value.get("markdown")
+    return (
+        isinstance(md, str)
+        and bool(md.strip())
+        and all(key == "markdown" or _is_scalar(item) for key, item in value.items())
+    )
+
+
+def _markdown_document(value: dict[str, Any]) -> RenderableType:
+    """Render metadata scalars compactly above a Rich Markdown body."""
+    md = str(value["markdown"])
+    has_h1 = md.lstrip().startswith("# ")
+    meta = {
+        key: item
+        for key, item in value.items()
+        if key != "markdown" and item is not None and not (key == "title" and has_h1)
+    }
+    blocks: list[RenderableType] = []
+    if meta:
+        blocks.append(_summary(meta))
+    blocks.append(report(md))
+    return _spaced(blocks)
 
 
 def _is_table(value: Any) -> bool:

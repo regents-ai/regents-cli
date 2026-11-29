@@ -116,7 +116,88 @@ MCP_EXEMPT: dict[str, set[str]] = {
 #: Tool authentication values that belong exclusively to human browser wallets (never `/mcp`).
 OWNER_WALLET_AUTH = frozenset({"owner_only", "owner_wallet_approval"})
 
+#: Documented structural CLI <-> WebMCP input-field exemptions (e.g., multipart file upload vs
+#: base64 browser call, fixed-page convenience command, or public JSON-object report inputs not
+#: representable as CLI flags in commands.v1.json).
+FIELD_EXEMPTIONS: dict[tuple[str, str], set[str]] = {
+    (
+        "keyfleet",
+        "profile avatar-upload <upload-url> <file>",
+    ): {"picture", "ticket", "bytes_base64", "content_type", "upload_url"},
+    ("protocol", "docs"): {"page"},
+    ("patchbay", "security diff-crypto"): {"before_report", "after_report"},
+}
+
 console = Console(highlight=False)
+
+
+def auth_bucket(value: str | None) -> str:
+    """Normalize CLI `authority` and WebMCP `requires`/`authentication` into public vs signed."""
+    if value in (None, "none", "public"):
+        return "public"
+    return "signed"
+
+
+def path_param_names(route: str | None) -> list[str]:
+    """Ordered `{param}` names from the first route in `GET /a/{x}/b/{y}`."""
+    if not route:
+        return []
+    first = route.split(",")[0].strip()
+    return re.findall(r"\{([^}]+)\}", first)
+
+
+def compare_cli_and_tool(
+    site: str,
+    command: dict[str, Any],
+    tool: dict[str, Any],
+) -> tuple[str | None, str | None]:
+    """Compare authority class and non-path input fields between a CLI command and WebMCP tool."""
+    cname = command["command"]
+    tname = tool["name"]
+
+    cmd_auth = auth_bucket(command.get("authority"))
+    tool_auth = auth_bucket(tool.get("requires") or tool.get("authentication"))
+    auth_gap = (
+        f"{cname} ({command.get('authority')}) ↔ {tname} "
+        f"({tool.get('requires') or tool.get('authentication')})"
+        if cmd_auth != tool_auth
+        else None
+    )
+
+    cmd_path_params = path_param_names(command.get("path"))
+    tool_path_params = path_param_names(tool.get("route"))
+    # Map path params by position so CLI `{id}` matches WebMCP `{thread_id}` cleanly.
+    path_rename = (
+        dict(zip(cmd_path_params, tool_path_params, strict=True))
+        if len(cmd_path_params) == len(tool_path_params)
+        else {}
+    )
+
+    cli_fields: set[str] = set()
+    for item in (
+        (command.get("arguments") or [])
+        + (command.get("flags") or [])
+        + (command.get("stdin_fields") or [])
+    ):
+        fname = str(item.get("field") or item.get("name"))
+        if item.get("in") == "path" and fname in path_rename:
+            fname = path_rename[fname]
+        cli_fields.add(fname)
+    if isinstance(command.get("body"), dict):
+        cli_fields.update(command["body"].keys())
+    if command.get("body_from_stdin"):
+        cli_fields.add("raw_body")
+
+    wm_fields = set(((tool.get("input_schema") or {}).get("properties") or {}).keys())
+    exempt = FIELD_EXEMPTIONS.get((site, cname), set())
+    only_cli = sorted((cli_fields - wm_fields) - exempt)
+    only_wm = sorted((wm_fields - cli_fields) - exempt)
+    field_gap = (
+        f"{cname} ↔ {tname}: cli_only={only_cli} webmcp_only={only_wm}"
+        if (only_cli or only_wm)
+        else None
+    )
+    return auth_gap, field_gap
 
 
 def routes(text: str | None) -> set[str]:
@@ -163,10 +244,13 @@ def compare(name: str) -> dict[str, Any]:
     mcp_exempt = MCP_EXEMPT.get(name, set())
 
     tool_names = {tool["name"] for tool in tools}
+    tools_by_name = {tool["name"]: tool for tool in tools}
     tool_routes = {tool["name"]: routes(tool.get("route")) for tool in tools}
     done_by: dict[str, list[str]] = {tool: [] for tool in tool_names}
     lone_commands: list[str] = []
     unknown_tools: list[tuple[str, str]] = []
+    auth_gaps: list[str] = []
+    field_gaps: list[str] = []
 
     for command in commands:
         route = routes(f"{command['method']} {command['path']}")
@@ -176,6 +260,11 @@ def compare(name: str) -> dict[str, Any]:
         matched = {tool for tool, served in tool_routes.items() if routes_overlap(route, served)}
         if named in tool_names:
             matched.add(named)
+            auth_gap, field_gap = compare_cli_and_tool(name, command, tools_by_name[named])
+            if auth_gap:
+                auth_gaps.append(auth_gap)
+            if field_gap:
+                field_gaps.append(field_gap)
         for tool in matched:
             done_by[tool].append(command["command"])
         if not matched and command["command"] not in cli_only:
@@ -206,6 +295,8 @@ def compare(name: str) -> dict[str, Any]:
         "lone_tools": lone_tools,
         "lone_commands": lone_commands,
         "unknown_tools": unknown_tools,
+        "auth_gaps": auth_gaps,
+        "field_gaps": field_gaps,
         "missing_mcp": sorted(missing_mcp),
         "covered": {tool: how for tool, how in covered.items() if tool in tool_names},
         "site_only": {tool: why for tool, why in site_only.items() if tool in tool_names},
@@ -225,20 +316,23 @@ def report(sites: list[dict[str, Any]]) -> int:
         "CLI",
         "Hosted /mcp",
         "CLI↔WebMCP gaps",
+        "Field/Auth gaps",
         "MCP gaps",
     ):
         summary.add_column(column, justify="left" if column == "Site" else "right")
     total_gaps = 0
     for site in sites:
         cli_gaps = len(site["lone_tools"]) + len(site["lone_commands"]) + len(site["unknown_tools"])
+        schema_gaps = len(site["auth_gaps"]) + len(site["field_gaps"])
         mcp_gaps = len(site["missing_mcp"])
-        total_gaps += cli_gaps + mcp_gaps
+        total_gaps += cli_gaps + schema_gaps + mcp_gaps
         summary.add_row(
             site["name"],
             str(site["tools"]),
             str(site["commands"]),
             str(site["mcp_tools"]) if site["name"] in UNIFIED_MCP_SITES else "—",
             str(cli_gaps),
+            str(schema_gaps),
             str(mcp_gaps),
         )
     console.print(summary)
@@ -256,6 +350,10 @@ def report(sites: list[dict[str, Any]]) -> int:
             )
         for command, tool in site["unknown_tools"]:
             table.add_row("[red]CLI names unknown WebMCP tool[/red]", f"{command} → {tool}")
+        for gap in site["auth_gaps"]:
+            table.add_row("[red]CLI ↔ WebMCP authority drift[/red]", gap)
+        for gap in site["field_gaps"]:
+            table.add_row("[red]CLI ↔ WebMCP field drift[/red]", gap)
         if site["missing_mcp"]:
             table.add_row(
                 "[red]WebMCP tools missing Hosted /mcp mapping[/red]",

@@ -161,6 +161,11 @@ RUNS: dict[str, list[Run]] = {
             {"before": "openssl@3.0.0", "after": "openssl@3.5.0"},
         ),
         Run("security check-authority --preset <preset>", {"preset": "autolaunch_safe"}),
+        Run(
+            "security verify-proof --document <doc>",
+            {"doc": "{}"},
+            refuses=("proof_verification_failed", 422),
+        ),
         Run("playbooks list"),
         Run("playbooks get <slug>", {"slug": ("playbooks list", "playbooks.0.slug")}),
         Run("bench matrix"),

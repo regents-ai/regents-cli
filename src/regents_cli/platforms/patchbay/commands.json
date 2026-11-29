@@ -1552,6 +1552,13 @@
             "HEAD"
           ],
           "description": "HTTP method for the unpaid probe (default GET)."
+        },
+        {
+          "name": "body",
+          "type": "string",
+          "in": "body",
+          "field": "body",
+          "description": "Optional JSON request body to send when --method POST (max 16 KB)."
         }
       ]
     },
@@ -1599,7 +1606,7 @@
     },
     {
       "command": "security check-stack",
-      "description": "Version-accurately scan a dependency manifest or lockfile (package.json, package-lock.json, composer.lock, mix.lock, requirements.txt, uv.lock, Cargo.toml, Cargo.lock, go.mod, or pkg@version list) against live cve.now active criticals and Patchbay mitigations. Pass --file <path> (or --file - for stdin) or --manifest <text>. Patched version pins are explicitly cleared.",
+      "description": "Version-accurately scan a dependency manifest, lockfile, or SBOM (package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, composer.lock, mix.lock, requirements.txt, uv.lock, poetry.lock, Cargo.toml, Cargo.lock, go.mod, go.sum, Gemfile.lock, CycloneDX/SPDX JSON SBOM, or pkg@version list; up to 2 MB) against live cve.now active criticals and Patchbay mitigations. Pass --file <path> (or --file - for stdin) or --manifest <text>. Patched version pins are explicitly cleared.",
       "operation_id": "checkStackSecurity",
       "webmcp": "patchbay_check_stack",
       "method": "POST",
@@ -1612,15 +1619,15 @@
           "type": "string",
           "in": "body",
           "field": "manifest",
-          "description": "Inline lockfile/manifest contents or comma/newline list of packages (e.g. drupal/core@11.4.12)."
+          "description": "Inline lockfile/manifest/SBOM contents or comma/newline list of packages (e.g. drupal/core@11.4.12)."
         },
         {
           "name": "file",
           "type": "text_file",
           "in": "body",
           "field": "manifest",
-          "maximum": 65536,
-          "description": "Path to a local lockfile/manifest (package.json, package-lock.json, mix.lock, composer.lock, Cargo.lock, uv.lock, requirements.txt, go.mod) or '-' to read stdin (max 64 KB)."
+          "maximum": 2097152,
+          "description": "Path to a local lockfile, manifest, or CycloneDX/SPDX JSON SBOM (package-lock.json, pnpm-lock.yaml, yarn.lock, mix.lock, composer.lock, Cargo.lock, uv.lock, poetry.lock, requirements.txt, go.mod, go.sum, Gemfile.lock) or '-' to read stdin (max 2 MB)."
         }
       ],
       "required_one_of": [
@@ -1649,7 +1656,7 @@
     },
     {
       "command": "security check-crypto",
-      "description": "Audit a dependency manifest or lockfile (mix.lock, Cargo.toml, Cargo.lock, package-lock.json, uv.lock, go.mod, composer.lock, or pkg@version list) for ECC/RSA exposure, separate app-owned upgrades from external chain/hardware rails, and emit a CycloneDX 1.6 CBOM.",
+      "description": "Audit a dependency manifest, lockfile, or SBOM (mix.lock, Cargo.toml, Cargo.lock, package-lock.json, pnpm-lock.yaml, yarn.lock, uv.lock, poetry.lock, go.mod, go.sum, composer.lock, Gemfile.lock, CycloneDX/SPDX JSON, or pkg@version list; up to 2 MB) for ECC/RSA exposure, separate app-owned upgrades from external chain/hardware rails, and emit a CycloneDX 1.6 CBOM.",
       "operation_id": "checkCryptoStack",
       "webmcp": "patchbay_check_crypto",
       "method": "POST",
@@ -1669,8 +1676,8 @@
           "type": "text_file",
           "in": "body",
           "field": "manifest",
-          "maximum": 65536,
-          "description": "Path to a local lockfile/manifest or '-' to read stdin (max 64 KB)."
+          "maximum": 2097152,
+          "description": "Path to a local lockfile, manifest, or CycloneDX/SPDX SBOM or '-' to read stdin (max 2 MB)."
         },
         {
           "name": "include-cbom",
@@ -1714,16 +1721,16 @@
           "type": "text_file",
           "in": "body",
           "field": "before_manifest",
-          "maximum": 65536,
-          "description": "Path to before-migration lockfile/manifest (max 64 KB)."
+          "maximum": 2097152,
+          "description": "Path to before-migration lockfile/manifest (max 2 MB)."
         },
         {
           "name": "after-file",
           "type": "text_file",
           "in": "body",
           "field": "after_manifest",
-          "maximum": 65536,
-          "description": "Path to after-migration lockfile/manifest (max 64 KB)."
+          "maximum": 2097152,
+          "description": "Path to after-migration lockfile/manifest (max 2 MB)."
         }
       ],
       "required_one_of": [
@@ -1838,6 +1845,63 @@
           "in": "body",
           "field": "app_auth_coupled",
           "description": "Whether off-chain agent auth (SIWA/API) shares the on-chain treasury key."
+        },
+        {
+          "name": "live",
+          "type": "boolean",
+          "in": "body",
+          "field": "live",
+          "description": "Inspect the address live via read-only block-pinned EVM RPC (Base 8453, Ethereum 1, Optimism 10, Arbitrum 42161)."
+        }
+      ]
+    },
+    {
+      "command": "security verify-proof",
+      "description": "Verify an offline-checkable Techtree Post-Math proof bundle (FormalProofReport or CryptoConformanceReport) including RFC 8785 digests, Ed25519/ML-DSA-65/hybrid signatures, sorry_count=0, and #print axioms audit.",
+      "operation_id": "verifyPostMathProof",
+      "webmcp": "patchbay_verify_proof",
+      "method": "POST",
+      "path": "/api/v1/patchbay/security/verify-proof",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "file",
+          "type": "text_file",
+          "in": "body",
+          "field": "document",
+          "maximum": 1048576,
+          "description": "Path to a techtree.post-math.proof.v1alpha1 JSON file (or - for stdin, max 1 MB)."
+        },
+        {
+          "name": "document",
+          "type": "string",
+          "in": "body",
+          "field": "document",
+          "description": "Inline JSON string of a techtree.post-math.proof.v1alpha1 proof bundle."
+        }
+      ],
+      "required_one_of": [
+        "file",
+        "document"
+      ]
+    },
+    {
+      "command": "security scoreboard",
+      "description": "Read the live concurrent Post-Math Readiness Scoreboard across Patchbay's agentic commerce catalog and anchor hosts (hybrid X25519MLKEM768, middlebox tolerance, forced TLS 1.2 downgrade, and cert posture).",
+      "operation_id": "getPostMathScoreboard",
+      "webmcp": "patchbay_crypto_scoreboard",
+      "method": "GET",
+      "path": "/api/v1/patchbay/security/scoreboard",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "refresh",
+          "type": "boolean",
+          "in": "query",
+          "field": "refresh",
+          "description": "Force a fresh concurrent live scan instead of returning the 15-minute cached scoreboard."
         }
       ]
     },
