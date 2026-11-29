@@ -8,7 +8,9 @@ import gzip
 import hashlib
 import io
 import re
+import struct
 import tarfile
+import zlib
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
@@ -29,6 +31,7 @@ from regents_cli.techtree.site import site_base
 #: Matches Regents' & OrderBridge's 5 MiB intake archive cap and 25 MiB unpacked cap.
 MAX_INTAKE_BYTES: Final = 5 * 1024 * 1024
 MAX_UNPACKED_INTAKE_BYTES: Final = 25 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES: Final = 2_000
 _SITE: Final = "regents"
 _ORDERS_PATH: Final = "/api/v1/techtree/account/orders"
 _LANES: Final = ("skills", "evals", "environments", "models")
@@ -82,7 +85,7 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
 
     buf = io.BytesIO()
     with (
-        gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz,
+        gzip.GzipFile(filename="", mode="wb", fileobj=buf, compresslevel=6, mtime=0) as gz,
         tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf,
     ):
         for rel_posix, full_path, _size in files:
@@ -111,6 +114,63 @@ def _should_skip(name: str) -> bool:
     return name in _SKIP_NAMES or bool(_SECRET_RE.match(name))
 
 
+def gunzip_single_stream(raw: bytes, max_unpacked: int) -> bytes:
+    """Strictly inflate a single gzip stream up to `max_unpacked` bytes, rejecting
+    multi-member concatenated streams, trailing garbage, and gzip bombs.
+    Matches `Regents.Techtree.Projects.Package.gunzip/2`."""
+    if len(raw) < 18:
+        raise UsageError("Archive is not a valid gzipped file or is truncated.")
+    decomp = zlib.decompressobj(wbits=31)
+    chunks: list[bytes] = []
+    total = 0
+    view = memoryview(raw)
+    step = 65_536
+    try:
+        for offset in range(0, len(raw), step):
+            chunk = decomp.decompress(view[offset : offset + step], max_unpacked - total + 1)
+            total += len(chunk)
+            if total > max_unpacked:
+                raise CommandError(
+                    "materials_too_large",
+                    f"Archive unpacks past its {max_unpacked:,} byte safety limit.",
+                )
+            chunks.append(chunk)
+            if decomp.eof:
+                if decomp.unused_data or offset + step < len(raw):
+                    raise UsageError(
+                        "Archive has extra bytes or concatenated streams after its gzip stream."
+                    )
+                break
+        if not decomp.eof:
+            tail = decomp.flush(max_unpacked - total + 1)
+            total += len(tail)
+            if total > max_unpacked:
+                raise CommandError(
+                    "materials_too_large",
+                    f"Archive unpacks past its {max_unpacked:,} byte safety limit.",
+                )
+            chunks.append(tail)
+            if not decomp.eof:
+                raise UsageError("Archive gzip stream is truncated.")
+    except zlib.error as exc:
+        raise UsageError(f"Archive is not a valid gzipped file: {exc}") from None
+
+    tar_bytes = b"".join(chunks)
+    expected_crc, expected_len = struct.unpack("<II", raw[-8:])
+    if (zlib.crc32(tar_bytes) & 0xFFFFFFFF) != expected_crc or (
+        len(tar_bytes) & 0xFFFFFFFF
+    ) != expected_len:
+        raise UsageError("Archive has extra bytes or a mismatched gzip CRC/length trailer.")
+    return tar_bytes
+
+
+def _normalize_tar_path(raw_name: str) -> str:
+    trimmed = raw_name.rstrip("/")
+    while trimmed.startswith("./"):
+        trimmed = trimmed[2:]
+    return "" if trimmed == "." else trimmed
+
+
 def _validate_existing_tgz(raw: bytes) -> None:
     if not raw:
         raise UsageError("Materials archive is empty.")
@@ -119,11 +179,15 @@ def _validate_existing_tgz(raw: bytes) -> None:
             "materials_too_large",
             f"Materials archive is {len(raw):,} bytes, exceeding the 5 MiB intake limit.",
         )
+    tar_bytes = gunzip_single_stream(raw, MAX_UNPACKED_INTAKE_BYTES)
     try:
-        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+        with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
             members = tf.getmembers()
-            if not any(m.isfile() for m in members):
-                raise UsageError("Materials archive contains no files.")
+            if len(members) > MAX_ARCHIVE_ENTRIES:
+                raise UsageError(
+                    f"Materials archive holds more than {MAX_ARCHIVE_ENTRIES:,} entries."
+                )
+            seen_files: set[str] = set()
             total_unpacked = 0
             for member in members:
                 if member.issym() or member.islnk():
@@ -135,9 +199,13 @@ def _validate_existing_tgz(raw: bytes) -> None:
                         f"Materials archive contains unsupported entry ({member.name}), "
                         "which is refused."
                     )
-                name = member.name.rstrip("/")
-                parts = Path(name).parts
-                if name.startswith("/") or ".." in parts or "\\" in name:
+                if "\x00" in member.name or member.name.startswith("/") or "\\" in member.name:
+                    raise UsageError(f"Materials archive contains unsafe path: {member.name}")
+                name = _normalize_tar_path(member.name)
+                if not name:
+                    continue
+                parts = name.split("/")
+                if ".." in parts:
                     raise UsageError(f"Materials archive contains unsafe path: {member.name}")
                 blocked = next((part for part in parts if _should_skip(part)), None)
                 if blocked is not None:
@@ -147,6 +215,9 @@ def _validate_existing_tgz(raw: bytes) -> None:
                         "and macOS metadata before uploading."
                     )
                 if member.isfile():
+                    if name in seen_files:
+                        raise UsageError(f"Materials archive contains duplicate entry: {name}")
+                    seen_files.add(name)
                     total_unpacked += member.size
                     if total_unpacked > MAX_UNPACKED_INTAKE_BYTES:
                         raise CommandError(
@@ -154,6 +225,8 @@ def _validate_existing_tgz(raw: bytes) -> None:
                             f"Materials archive unpacks past the 25 MiB "
                             f"({MAX_UNPACKED_INTAKE_BYTES:,} byte) safety limit.",
                         )
+            if not seen_files:
+                raise UsageError("Materials archive contains no files.")
     except tarfile.TarError as exc:
         raise UsageError(f"Materials file is not a valid gzipped tar archive: {exc}") from None
 

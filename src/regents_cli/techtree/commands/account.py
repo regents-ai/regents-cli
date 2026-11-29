@@ -25,10 +25,13 @@ from regents_cli.http import Request, answer, base_address, client_header, send
 from regents_cli.next_steps import Step, done, run
 from regents_cli.platforms import DEFAULT_TIMEOUT_MS
 from regents_cli.techtree.commands.answers import BASE_URL, JSON
+from regents_cli.techtree.commands.orders import MAX_ARCHIVE_ENTRIES, gunzip_single_stream
 from regents_cli.techtree.site import site_base
 
-#: Matches Regents' 128 MiB maximum delivered project package (for 4B-8B LoRA adapters).
+#: Matches Regents' 128 MiB compressed / 256 MiB unpacked delivered package caps.
 MAX_PACKAGE_BYTES: Final = 128 * 1024 * 1024
+MAX_UNPACKED_PACKAGE_BYTES: Final = 256 * 1024 * 1024
+_MAX_METADATA_JSON_BYTES: Final = 1024 * 1024
 _UUID_RE: Final = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -79,8 +82,23 @@ def verify_and_inspect_archive(
     serve_files: list[str] = []
     file_count = 0
     try:
-        with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:gz") as tf:
-            for member in tf.getmembers():
+        tar_bytes = gunzip_single_stream(raw_bytes, MAX_UNPACKED_PACKAGE_BYTES)
+    except (UsageError, CommandError) as exc:
+        raise CommandError(
+            "invalid_package_archive",
+            f"Verified SHA-256, but archive stream verification failed: {exc}",
+        ) from None
+
+    try:
+        with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
+            members = tf.getmembers()
+            if len(members) > MAX_ARCHIVE_ENTRIES:
+                raise CommandError(
+                    "invalid_package_archive",
+                    "Verified SHA-256, but archive holds more than "
+                    f"{MAX_ARCHIVE_ENTRIES:,} entries.",
+                )
+            for member in members:
                 if not member.isfile():
                     continue
                 file_count += 1
@@ -90,15 +108,29 @@ def verify_and_inspect_archive(
                 if rel.startswith("serve/") or norm.startswith("serve/"):
                     serve_files.append(rel if rel.startswith("serve/") else norm)
                 if rel == "manifest.json" or norm == "manifest.json":
+                    if member.size > _MAX_METADATA_JSON_BYTES:
+                        raise CommandError(
+                            "invalid_package_archive",
+                            "Verified SHA-256, but manifest.json exceeds 1 MiB safety limit.",
+                        )
                     extracted = tf.extractfile(member)
                     if extracted is not None:
-                        parsed = json.loads(extracted.read().decode("utf-8"))
+                        parsed = json.loads(
+                            extracted.read(_MAX_METADATA_JSON_BYTES + 1).decode("utf-8")
+                        )
                         if isinstance(parsed, dict):
                             manifest = parsed
                 elif rel == "rerun/test.json" or norm == "rerun/test.json":
+                    if member.size > _MAX_METADATA_JSON_BYTES:
+                        raise CommandError(
+                            "invalid_package_archive",
+                            "Verified SHA-256, but rerun/test.json exceeds 1 MiB safety limit.",
+                        )
                     extracted = tf.extractfile(member)
                     if extracted is not None:
-                        parsed = json.loads(extracted.read().decode("utf-8"))
+                        parsed = json.loads(
+                            extracted.read(_MAX_METADATA_JSON_BYTES + 1).decode("utf-8")
+                        )
                         if isinstance(parsed, dict):
                             rerun_test = parsed
     except (tarfile.TarError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
