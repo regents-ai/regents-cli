@@ -5,6 +5,13 @@ PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
 ## Unreleased
 
+## 1.13.0 — 2026-11-28
+
+- Pinned all unified `regents.sh` platform contracts (`autolaunch`, `keyfleet`, `patchbay`, `protocol`, `techtree`) to `regents-ai/regents` `59970286` (and `ash-template` to `47dc016e`) with strict field/auth 3-way CLI / WebMCP / Hosted `/mcp` isomorphism.
+- Upgraded `regents patchbay validate <url>` with optional `--body` JSON payloads for `POST` probes, concurrent `OPTIONS` CORS preflight, decoded rail/price/recipient summaries, x402 v2 Bazaar schema verification (`info` + JSON Schema), burn/malformed `payTo` detection, HTTP `3xx` redirect trap detection, timeout/price sanity checks, and dual-rail price parity checks.
+- Raised `regents patchbay security check-stack`, `check-crypto`, and `diff-crypto` `--file` lockfile/SBOM cap from 64 KB to **2 MB** (`2,097,152` bytes) and added support for 12+ real-world formats (`pnpm-lock.yaml`, `yarn.lock` v1 & Berry, `poetry.lock`, `go.sum`, `Gemfile.lock`, CycloneDX JSON SBOM, and SPDX JSON SBOM) backed by Patchbay's ETS inverted CVE index (~300× faster) with PyPI PEP 503 canonicalization and SemVer 2.0.0 prerelease ordering.
+- Enriched `regents patchbay security criticals` with `cwe`, CISA `ssvc`, `poc_signals`, and vendor/product affected version ranges bound from `cve.now`, and added `security check-authority --live`, `security verify-proof`, and `security scoreboard`.
+
 ## 1.12.0 — 2026-11-26
 
 - Re-pinned Patchbay (`regents patchbay`) from retired `regents-ai/patchbay` onto `regents-ai/regents` (`0e131b14`) and migrated `known-fixes find/get` to JSON-only `/api/v1/patchbay/known-fixes` with updated `https://regents.sh/patchbay/skill.md` help notes.

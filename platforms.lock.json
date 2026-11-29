@@ -23,7 +23,7 @@
   },
   "autolaunch": {
     "repository": "regents-ai/regents",
-    "commit": "e6a07fafd582ad345b87aac2124ff38dd6be6366",
+    "commit": "59970286ef48030d3dff06888bd5898e4cd0d131",
     "files": {
       "cli/autolaunch/commands.json": {
         "copy": "src/regents_cli/platforms/autolaunch/commands.json",
@@ -121,7 +121,7 @@
   },
   "keyfleet": {
     "repository": "regents-ai/regents",
-    "commit": "e6a07fafd582ad345b87aac2124ff38dd6be6366",
+    "commit": "59970286ef48030d3dff06888bd5898e4cd0d131",
     "files": {
       "cli/keyfleet/commands.json": {
         "copy": "src/regents_cli/platforms/keyfleet/commands.json",
@@ -143,7 +143,7 @@
   },
   "patchbay": {
     "repository": "regents-ai/regents",
-    "commit": "e6a07fafd582ad345b87aac2124ff38dd6be6366",
+    "commit": "59970286ef48030d3dff06888bd5898e4cd0d131",
     "files": {
       "cli/patchbay/commands.json": {
         "copy": "src/regents_cli/platforms/patchbay/commands.json",
@@ -161,7 +161,7 @@
   },
   "protocol": {
     "repository": "regents-ai/regents",
-    "commit": "e6a07fafd582ad345b87aac2124ff38dd6be6366",
+    "commit": "59970286ef48030d3dff06888bd5898e4cd0d131",
     "files": {
       "cli/regents/commands.json": {
         "copy": "src/regents_cli/platforms/protocol/commands.json",
@@ -193,7 +193,7 @@
   },
   "techtree": {
     "repository": "regents-ai/regents",
-    "commit": "e6a07fafd582ad345b87aac2124ff38dd6be6366",
+    "commit": "59970286ef48030d3dff06888bd5898e4cd0d131",
     "files": {
       "cli/techtree/commands.json": {
         "copy": "src/regents_cli/platforms/techtree/commands.json",
