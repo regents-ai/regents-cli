@@ -166,6 +166,7 @@ RUNS: dict[str, list[Run]] = {
             {"doc": "{}"},
             refuses=("proof_verification_failed", 422),
         ),
+        Run("security scoreboard"),
         Run("playbooks list"),
         Run("playbooks get <slug>", {"slug": ("playbooks list", "playbooks.0.slug")}),
         Run("bench matrix"),
