@@ -10,7 +10,7 @@ from typing import Any
 
 import click
 
-from regents_cli import base, output, siwa, transactions
+from regents_cli import base, output, pqc, siwa, transactions
 from regents_cli.errors import (
     EXIT_AUTH,
     EXIT_CANCELLED,
@@ -174,6 +174,33 @@ def auth_group(sites: list[str]) -> click.Group:
             callback=logout,
             params=[site, JSON],
             help="Forget a site's sign-in. The agent key stays.",
+        )
+    )
+    group.add_command(
+        click.Command(
+            "pq-status",
+            callback=pq_status,
+            params=[JSON],
+            help="Show native FIPS 204 ML-DSA-65 runtime readiness and local PQ key status "
+            f"(kept in {pqc.pq_key_file()}, separate from classical key.json).",
+        )
+    )
+    group.add_command(
+        click.Command(
+            "pq-enroll",
+            callback=pq_enroll,
+            params=[
+                click.Option(
+                    ["--generate-only"],
+                    is_flag=True,
+                    help="Generate or load the local ML-DSA-65 keypair offline.",
+                ),
+                JSON,
+                TIMEOUT,
+            ],
+            help="Enroll a local FIPS 204 ML-DSA-65 key with the SIWA v3 broker using dual "
+            "Proof-of-Possession (classical wallet EIP-191 + ML-DSA-65). Pass --generate-only to "
+            "provision the local keypair offline ahead of server cutover.",
         )
     )
     return group
@@ -692,4 +719,88 @@ def logout(site: str, as_json: bool) -> None:
         {"site": site, "signed_out": siwa.remove_receipt(site)},
         as_json=as_json,
         next_steps=[done(f"Signed out of {site}; nothing more to run.")],
+    )
+
+
+def pq_status(as_json: bool) -> None:
+    supported = pqc.runtime_supported()
+    local_pq = pqc.load_pq_key()
+    classical = siwa.load_key()
+    payload: dict[str, Any] = {
+        "runtime_mldsa65_supported": supported,
+        "algorithm": pqc.ALGORITHM,
+        "pq_key_file": str(pqc.pq_key_file()),
+        "pq_key_present": local_pq is not None,
+        "pq_key_id": local_pq.pq_key_id if local_pq is not None else None,
+        "pq_key_created_at": local_pq.created_at if local_pq is not None else None,
+        "classical_wallet_address": classical.address if classical is not None else None,
+        "siwa_v3_ready": supported and local_pq is not None and classical is not None,
+    }
+    steps = (
+        [
+            run(
+                ["regents", "auth", "pq-enroll", "--generate-only", *_json(as_json)],
+                "Generate this machine's local FIPS 204 ML-DSA-65 keypair (offline).",
+            )
+        ]
+        if local_pq is None
+        else [
+            done(
+                "Local ML-DSA-65 keypair is present; run regents auth pq-enroll once your "
+                "SIWA broker enables v3 enrollment."
+            )
+        ]
+    )
+    output.emit(payload, as_json=as_json, next_steps=steps)
+
+
+def pq_enroll(generate_only: bool, as_json: bool, timeout_ms: int) -> None:
+    if not pqc.runtime_supported():
+        raise CommandError(
+            "pq_algorithm_unsupported",
+            "This Python cryptography runtime does not expose native FIPS 204 ML-DSA-65.",
+            exit_code=EXIT_AUTH,
+        )
+    pq_key, created = pqc.ensure_pq_key()
+    if generate_only:
+        output.emit(
+            {
+                "mode": "local_only",
+                "created": created,
+                "algorithm": pq_key.algorithm,
+                "pq_key_id": pq_key.pq_key_id,
+                "public_key": pq_key.public_key_b64,
+                "pq_key_file": str(pqc.pq_key_file()),
+                "created_at": pq_key.created_at,
+            },
+            as_json=as_json,
+            next_steps=[
+                run(
+                    ["regents", "auth", "pq-enroll", *_json(as_json)],
+                    "Bind this ML-DSA-65 key to your agent wallet on the SIWA v3 broker.",
+                )
+            ],
+        )
+        return
+    classical = siwa.load_key()
+    if classical is None:
+        raise CommandError(
+            "no_agent_key",
+            "No classical agent wallet key exists on this machine yet. Sign in first so your "
+            "wallet can co-sign the dual Proof-of-Possession enrollment.",
+            exit_code=EXIT_AUTH,
+            next_steps=[
+                run(["regents", "auth", "login"], "Create and sign in with your agent key.")
+            ],
+        )
+    enrolled = pqc.enroll_with_broker(classical, pq_key, timeout_ms)
+    output.emit(
+        {
+            "mode": "enrolled",
+            "local_key_created": created,
+            "pq_key_file": str(pqc.pq_key_file()),
+            **enrolled,
+        },
+        as_json=as_json,
+        next_steps=[done("ML-DSA-65 credential enrolled under SIWA v3 hybrid_both policy.")],
     )

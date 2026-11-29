@@ -5,6 +5,8 @@ PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
 ## Unreleased
 
+- **SIWA v3 Stage 3 native FIPS 204 `ML-DSA-65` client support.** Added `regents_cli.pqc` using native `cryptography>=50.0.2` (`MLDSA65PrivateKey` / `MLDSA65PublicKey`) for local `pq_key.json` key management (`0o600`), domain-separated dual Proof-of-Possession enrollment, and RFC 9421 `hybrid_both` (`sig1` + `sig2`) / `pq_only` request signing byte-for-byte compatible with Elixir `Siwa.HybridRequestAuth`. Added `regents auth pq-status` and `regents auth pq-enroll [--generate-only]` commands. Existing v2 `key.json` and sign-in flows remain untouched.
+
 ## 1.13.0 — 2026-11-28
 
 - Pinned all unified `regents.sh` platform contracts (`autolaunch`, `keyfleet`, `patchbay`, `protocol`, `techtree`) to `regents-ai/regents` `59970286` (and `ash-template` to `47dc016e`) with strict field/auth 3-way CLI / WebMCP / Hosted `/mcp` isomorphism.
