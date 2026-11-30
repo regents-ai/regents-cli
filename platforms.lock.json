@@ -193,19 +193,19 @@
   },
   "techtree": {
     "repository": "regents-ai/regents",
-    "commit": "4aa9eee0b6449a7ff5bf9e2577389606c055a35c",
+    "commit": "c7231e16cd09bc0d4a15488bbebca5ef55de4fdd",
     "files": {
       "cli/techtree/commands.json": {
         "copy": "src/regents_cli/platforms/techtree/commands.json",
-        "sha256": "b6346663e830e72d9ab170787477541f9239e9d5f70d669e790a28bf141b5bb8"
+        "sha256": "c9340af7c7f8e3f0e3ce60eb038383042bcb0ca98a244fe8b5a70b903eed421d"
       },
       "platform/priv/techtree/openapi.json": {
         "copy": "src/regents_cli/platforms/techtree/openapi.json",
-        "sha256": "90b37752f130d1b4cc54f0c033ccfb905d15e8054e84be89513221325a168419"
+        "sha256": "1056343163bfe5e2fc094d9ca750491e622f8e80faece34f17706d7b6e44b8df"
       },
       "platform/priv/techtree/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/techtree/tool_manifest.json",
-        "sha256": "f9cf38a33cda43fdf1a449a5a876a3e47b61921a4121cb2b97be1d58a86492f8"
+        "sha256": "e0e5fd2b6e59c0f84f3126b1e10c2f6d5079f1d3cf22ce5f3d817d168429f6b5"
       }
     }
   }
