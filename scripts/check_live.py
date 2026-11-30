@@ -327,17 +327,28 @@ def pointer(*parts: str) -> str:
     return "".join("/" + part.replace("~", "~0").replace("/", "~1") for part in parts)
 
 
-def referred(document: Any, node: Any, where: tuple[str, ...]) -> tuple[Any, tuple[str, ...]]:
-    """`node` at `where`, or what its local `$ref` points to, followed to the end."""
+def referred(
+    docs_by_name: dict[str, dict[str, Any]],
+    name: str,
+    document: Any,
+    node: Any,
+    where: tuple[str, ...],
+) -> tuple[str, Any, Any, tuple[str, ...]]:
+    """`node` at `where`, or what its local or sibling-document `$ref` points to."""
     while "$ref" in node:
+        target_doc, _, fragment = node["$ref"].partition("#")
+        if target_doc:
+            name = target_doc.rsplit("/", 1)[-1]
+            document = docs_by_name[name]
         where = tuple(
             unquote(part).replace("~1", "/").replace("~0", "~")
-            for part in node["$ref"].removeprefix("#/").split("/")
+            for part in fragment.removeprefix("/").split("/")
+            if part
         )
         node = document
         for part in where:
             node = node[part]
-    return node, where
+    return name, document, node, where
 
 
 #: A route's answers by status ("success" is its first 2xx), each a validator per pinned document.
@@ -375,11 +386,15 @@ def answer_shapes(site: str) -> Shapes:
     """For each route, the JSON schema every pinned OpenAPI document gives each of its answers,
     with the document's own references."""
     shapes: Shapes = {}
-    for name, document in pinned_contracts(site):
+    contracts = list(pinned_contracts(site))
+    docs_by_name = dict(contracts)
+    registry: Any = Registry()
+    for name, document in contracts:
         uri = f"urn:regents-cli:{site}:{name}"
-        registry = Registry().with_resource(
+        registry = registry.with_resource(
             uri, Resource.from_contents(document, default_specification=DRAFT202012)
         )
+    for name, document in contracts:
         for route, item in (document.get("paths") or {}).items():
             for method in METHODS:
                 responses = ((item or {}).get(method) or {}).get("responses") or {}
@@ -388,12 +403,15 @@ def answer_shapes(site: str) -> Shapes:
                     if code.startswith("2") and code != success:
                         continue
                     where: tuple[str, ...] = ("paths", route, method, "responses", code)
-                    response, where = referred(document, response, where)
+                    target_name, _target_doc, response, where = referred(
+                        docs_by_name, name, document, response, where
+                    )
                     if "application/json" not in (response.get("content") or {}):
                         continue
                     at = pointer(*where, "content", "application/json", "schema")
+                    target_uri = f"urn:regents-cli:{site}:{target_name}"
                     validator = Draft202012Validator(
-                        {"$ref": f"{uri}#{quote(at, safe='/~')}"}, registry=registry
+                        {"$ref": f"{target_uri}#{quote(at, safe='/~')}"}, registry=registry
                     )
                     kind = "success" if code == success else code
                     shapes.setdefault((method.upper(), route), {}).setdefault(kind, []).append(
