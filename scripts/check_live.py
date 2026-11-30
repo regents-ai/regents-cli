@@ -248,6 +248,11 @@ RUNS: dict[str, list[Run]] = {
             {"id": "00000000-0000-0000-0000-000000000000"},
             refuses=("wallet_test_not_found", 404),
         ),
+        Run("formal list"),
+        Run(
+            "formal show <digest>",
+            {"digest": ("formal list", "proofs.0.report_digest")},
+        ),
     ],
 }
 

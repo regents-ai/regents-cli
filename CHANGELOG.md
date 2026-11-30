@@ -3,9 +3,12 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
-## Unreleased
+## 1.14.0 — 2026-11-30
 
 - **SIWA v3 Stage 3 native FIPS 204 `ML-DSA-65` client support.** Added `regents_cli.pqc` using native `cryptography>=50.0.2` (`MLDSA65PrivateKey` / `MLDSA65PublicKey`) for local `pq_key.json` key management (`0o600`), domain-separated dual Proof-of-Possession enrollment, and RFC 9421 `hybrid_both` (`sig1` + `sig2`) / `pq_only` request signing byte-for-byte compatible with Elixir `Siwa.HybridRequestAuth`. Added `regents auth pq-status` and `regents auth pq-enroll [--generate-only]` commands. Existing v2 `key.json` and sign-in flows remain untouched.
+- **Canonical `regents defend` d/acc + Post-Math hardening CLI.** Added `regents defend` (`recipes`, `run`, `reproduce`) with five deterministic defense recipes (`container-nonroot-runtime`, `dockerfile-openssl35-pqc-runtime`, `rustls-pq-kex-preference`, `tls-minimum-v13-config`, `cbom-p0-broken-primitives`), allowlisted Repair Record emission, leakage audit, and clean-environment reproduction.
+- **Synced unified `regents.sh` platform contracts (`autolaunch`, `keyfleet`, `patchbay`, `protocol`, `techtree`) to `regents-ai/regents` `ca6d55c3` (and `siwa` to `elixir-utils` `02a7a97`).** Exposes Techtree's public d/acc Formal Verification Registry (`regents techtree formal list`, `show`, `submit`) and updated Keyfleet/Protocol manifests with strict 3-way CLI / WebMCP / Hosted `/mcp` parity.
+- **Hardened Techtree intake archives.** Enforced single-stream gzip, entry/duplicate parity, and gzip-bomb caps in Techtree CLI packing and expanded `uplift-package/2` inspection.
 
 ## 1.13.0 — 2026-11-28
 
