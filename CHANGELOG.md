@@ -5,6 +5,7 @@ PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
 ## Unreleased
 
+- `regents techtree formal sign <draft.json>` turns a browser report or bundled objects into a verified proof for `formal submit --file`. Signing defaults to hybrid Ed25519 and ML-DSA-65. Use `--algorithm` to select a signer, `--key-dir` to reuse keys from another directory, `--out` to choose the proof path, and `--json` for the report digest, signer, summary, and submit command.
 - `regents techtree proof verify <path>` verifies signed Post-Math formal proofs, crypto conformance reports, and Everystate reports offline. Use `--json` for the signer, report summary, and checks.
 
 - `regents techtree orders create --lane forecasting` accepts intake directories and archives containing CSV or Parquet series. Both inputs enforce the same archive limits.

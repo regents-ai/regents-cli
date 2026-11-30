@@ -9,6 +9,7 @@ from regents_cli.techtree.commands.climb import CLIMB
 from regents_cli.techtree.commands.doctor import DOCTOR
 from regents_cli.techtree.commands.engine import ENGINE
 from regents_cli.techtree.commands.forge import FORGE
+from regents_cli.techtree.commands.formal import FORMAL
 from regents_cli.techtree.commands.internal import SUPERVISE, WORKER
 from regents_cli.techtree.commands.model import MODEL
 from regents_cli.techtree.commands.orders import ORDERS
@@ -40,6 +41,7 @@ def techtree_group() -> click.Group:
         UPLIFT,
         RUN,
         PROOF,
+        FORMAL,
         PUBLISH,
         WITHDRAW,
         RELEASE,

@@ -8,6 +8,8 @@ run a Climb. A broken proof is a typed failure with the failed checks, not a pri
 from __future__ import annotations
 
 import json
+import os
+import stat
 from collections.abc import Callable, Sequence
 from io import BufferedReader
 from pathlib import Path
@@ -60,7 +62,7 @@ def verify(target: str, as_json: bool) -> None:
     runs_dir = paths.home().runs_dir
     path, kind = resolve_proof_target(target, runs_dir=runs_dir)
     if kind == "file":
-        document = _read_proof_file(path)
+        document = read_proof_file(path, allow_large_legacy=True)
         schema = document.get("schema_version")
         if schema == PROOF_VERSION or ("manifest" in document and "objects" in document):
             post_math = verify_post_math(document)
@@ -185,16 +187,32 @@ def _large_legacy_file(stream: BufferedReader) -> bool:
     return first in ("files", "bundle_digest", "run_id", "payload", "payload_digest", "signature")
 
 
-def _read_proof_file(path: Path) -> dict[str, Any]:
+def _reject_constant(constant: str) -> Any:
+    raise ValueError(f"unsupported JSON constant: {constant}")
+
+
+def read_proof_file(path: Path, *, allow_large_legacy: bool = False) -> dict[str, Any]:
     try:
-        with path.open("rb") as stream:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                refuse("document", "the proof file must be a regular file")
+            stream = os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with stream:
             raw = stream.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
-                if not _large_legacy_file(stream):
+                if not allow_large_legacy or not _large_legacy_file(stream):
                     refuse("document", f"the proof is larger than {MAX_BYTES} bytes")
                 stream.seek(0)
                 raw = stream.read()
-        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
+        document = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique_keys,
+            parse_constant=_reject_constant,
+        )
     except OSError:
         refuse("document", "the proof file could not be read")
     except (ValueError, RecursionError):

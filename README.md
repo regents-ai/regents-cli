@@ -296,6 +296,10 @@ regents techtree run status <run id>
 regents techtree forge inspect-skill <Skill folder>
 ```
 
+- Export a draft from Techtree’s Swarm Verify page, then run
+  `regents techtree formal sign draft.json`. It signs locally with Ed25519 and ML-DSA-65,
+  verifies the proof, and saves `draft.proof.json` beside the draft. It reuses the keys in
+  `~/.regents/techtree/formal-keys`. To publish, run `regents techtree formal submit --file draft.proof.json`.
 - Verify a downloaded Post-Math proof offline with `regents techtree proof verify <path>`.
   Add `--json` to read the report kind, signer, attestation, and verified summary.
 - Everything Techtree keeps lives in `~/.regents/techtree`. If you used the `techtree` command
