@@ -34,7 +34,7 @@ MAX_UNPACKED_INTAKE_BYTES: Final = 25 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES: Final = 2_000
 _SITE: Final = "regents"
 _ORDERS_PATH: Final = "/api/v1/techtree/account/orders"
-_LANES: Final = ("skills", "evals", "environments", "models")
+_LANES: Final = ("skills", "evals", "environments", "models", "forecasting")
 _MODES: Final = ("supervised", "auto")
 _GPUS: Final = ("auto", "L4", "G4", "A100", "H100")
 _TRAIN_MODES: Final = ("sft", "rl")
@@ -52,8 +52,11 @@ _SECRET_RE: Final = re.compile(
 def pack_materials(path: Path) -> tuple[bytes, str, int]:
     """Pack a local directory or validate an existing .tar.gz into clean <= 5 MiB bytes
     (zero macOS `._*` AppleDouble entries, zero symlinks, zero path traversal)."""
+    if path.is_symlink():
+        raise UsageError("Materials path must be a directory or archive, not a symlink.")
     if path.is_file():
-        raw = path.read_bytes()
+        with path.open("rb") as archive:
+            raw = archive.read(MAX_INTAKE_BYTES + 1)
         _validate_existing_tgz(raw)
         return raw, hashlib.sha256(raw).hexdigest(), len(raw)
 
@@ -70,6 +73,8 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
         if item.is_symlink():
             continue
         if item.is_file():
+            if len(files) >= MAX_ARCHIVE_ENTRIES:
+                raise UsageError(f"Materials folder holds more than {MAX_ARCHIVE_ENTRIES:,} files.")
             file_size = item.stat().st_size
             total_unpacked += file_size
             if total_unpacked > MAX_UNPACKED_INTAKE_BYTES:
@@ -88,25 +93,20 @@ def pack_materials(path: Path) -> tuple[bytes, str, int]:
         gzip.GzipFile(filename="", mode="wb", fileobj=buf, compresslevel=6, mtime=0) as gz,
         tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf,
     ):
-        for rel_posix, full_path, _size in files:
-            data = full_path.read_bytes()
+        for rel_posix, full_path, size in files:
             info = tarfile.TarInfo(name=rel_posix)
-            info.size = len(data)
+            info.size = size
             info.mode = 0o644
             info.mtime = 0
             info.uid = 0
             info.gid = 0
             info.uname = ""
             info.gname = ""
-            tf.addfile(info, io.BytesIO(data))
+            with full_path.open("rb") as source:
+                tf.addfile(info, source)
 
     raw = buf.getvalue()
-    if len(raw) > MAX_INTAKE_BYTES:
-        raise CommandError(
-            "materials_too_large",
-            f"Packed materials archive is {len(raw):,} bytes, exceeding the 5 MiB "
-            f"({MAX_INTAKE_BYTES:,} byte) intake limit.",
-        )
+    _validate_existing_tgz(raw)
     return raw, hashlib.sha256(raw).hexdigest(), len(raw)
 
 
@@ -165,10 +165,7 @@ def gunzip_single_stream(raw: bytes, max_unpacked: int) -> bytes:
 
 
 def _normalize_tar_path(raw_name: str) -> str:
-    trimmed = raw_name.rstrip("/")
-    while trimmed.startswith("./"):
-        trimmed = trimmed[2:]
-    return "" if trimmed == "." else trimmed
+    return "/".join(part for part in raw_name.split("/") if part not in {"", "."})
 
 
 def _validate_existing_tgz(raw: bytes) -> None:
@@ -177,7 +174,7 @@ def _validate_existing_tgz(raw: bytes) -> None:
     if len(raw) > MAX_INTAKE_BYTES:
         raise CommandError(
             "materials_too_large",
-            f"Materials archive is {len(raw):,} bytes, exceeding the 5 MiB intake limit.",
+            "Materials archive exceeds the 5 MiB intake limit.",
         )
     tar_bytes = gunzip_single_stream(raw, MAX_UNPACKED_INTAKE_BYTES)
     try:
@@ -187,7 +184,8 @@ def _validate_existing_tgz(raw: bytes) -> None:
                 raise UsageError(
                     f"Materials archive holds more than {MAX_ARCHIVE_ENTRIES:,} entries."
                 )
-            seen_files: set[str] = set()
+            seen_paths: set[str] = set()
+            has_files = False
             total_unpacked = 0
             for member in members:
                 if member.issym() or member.islnk():
@@ -214,10 +212,11 @@ def _validate_existing_tgz(raw: bytes) -> None:
                         f"({member.name}); remove secrets, private keys, .git, "
                         "and macOS metadata before uploading."
                     )
+                if name in seen_paths:
+                    raise UsageError(f"Materials archive contains duplicate entry: {name}")
+                seen_paths.add(name)
                 if member.isfile():
-                    if name in seen_files:
-                        raise UsageError(f"Materials archive contains duplicate entry: {name}")
-                    seen_files.add(name)
+                    has_files = True
                     total_unpacked += member.size
                     if total_unpacked > MAX_UNPACKED_INTAKE_BYTES:
                         raise CommandError(
@@ -225,7 +224,7 @@ def _validate_existing_tgz(raw: bytes) -> None:
                             f"Materials archive unpacks past the 25 MiB "
                             f"({MAX_UNPACKED_INTAKE_BYTES:,} byte) safety limit.",
                         )
-            if not seen_files:
+            if not has_files:
                 raise UsageError("Materials archive contains no files.")
     except tarfile.TarError as exc:
         raise UsageError(f"Materials file is not a valid gzipped tar archive: {exc}") from None
@@ -477,8 +476,9 @@ ORDERS.add_command(
             click.Option(
                 ["--lane"],
                 type=click.Choice(_LANES),
+                metavar="LANE",
                 required=True,
-                help="Uplift Factory lane.",
+                help=f"Choose from {', '.join(_LANES)}.",
             ),
             click.Option(["--title"], required=True, help="Short order title (1-200 chars)."),
             click.Option(
@@ -493,7 +493,8 @@ ORDERS.add_command(
             click.Option(
                 ["--materials"],
                 type=click.Path(exists=True, path_type=Path),
-                help="Local directory or .tar.gz archive (<= 5 MiB) of customer intake materials.",
+                help="Directory or .tar.gz archive of intake materials, including .csv and "
+                ".parquet series (5 MiB compressed, 25 MiB unpacked, up to 2,000 entries).",
             ),
             click.Option(["--company"], help="Customer company name."),
             click.Option(["--contact-name"], help="Customer contact name."),

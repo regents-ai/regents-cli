@@ -3,6 +3,11 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## Unreleased
+
+- `regents techtree orders create --lane forecasting` accepts intake directories and archives containing CSV or Parquet series. Both inputs enforce the same archive limits.
+- `regents techtree account project-package` displays forecast scores, signal contract licenses and horizons, and conformance results. With inspection enabled, `--json` also exposes the full `scoring`, `signal_contract`, and `conformance` objects when present.
+
 ## 1.14.0 — 2026-11-30
 
 - **SIWA v3 Stage 3 native FIPS 204 `ML-DSA-65` client support.** Added `regents_cli.pqc` using native `cryptography>=50.0.2` (`MLDSA65PrivateKey` / `MLDSA65PublicKey`) for local `pq_key.json` key management (`0o600`), domain-separated dual Proof-of-Possession enrollment, and RFC 9421 `hybrid_both` (`sig1` + `sig2`) / `pq_only` request signing byte-for-byte compatible with Elixir `Siwa.HybridRequestAuth`. Added `regents auth pq-status` and `regents auth pq-enroll [--generate-only]` commands. Existing v2 `key.json` and sign-in flows remain untouched.

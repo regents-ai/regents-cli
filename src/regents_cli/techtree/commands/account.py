@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import re
 import tarfile
 from dataclasses import replace
@@ -37,6 +38,17 @@ _UUID_RE: Final = re.compile(
 )
 _SITE: Final = "regents"
 _ENCODING_HEADERS: Final = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+_EVIDENCE_BLOCKS: Final = ("scoring", "signal_contract", "conformance")
+# uplift-factory's forecasting license gate accepts these declared weight licenses.
+_FORECAST_LICENSES: Final = frozenset({"Apache-2.0", "MIT", "BSD-3-Clause"})
+
+
+def _evidence_blocks(rerun_test: object) -> dict[str, Any]:
+    if not isinstance(rerun_test, dict):
+        return {}
+    return {
+        key: rerun_test[key] for key in _EVIDENCE_BLOCKS if isinstance(rerun_test.get(key), dict)
+    }
 
 
 def verify_and_inspect_archive(
@@ -159,6 +171,7 @@ def verify_and_inspect_archive(
         "inference_prompt_mode": prompt_mode,
         "serve_files": sorted(serve_files),
         "rerun_test": rerun_test,
+        **_evidence_blocks(rerun_test),
     }
 
 
@@ -240,6 +253,78 @@ def _default_filename(title: str, project_id: str) -> str:
     return f"{prefix}{project_id[:8]}.tar.gz"
 
 
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
+def _scoring_summary(scoring: dict[str, Any]) -> str:
+    rule = scoring.get("rule") or "Rule unreported"
+    direction = scoring.get("direction")
+    label = f"{rule} ({direction.replace('_', ' ')})" if isinstance(direction, str) else str(rule)
+    baseline = _number(scoring.get("baseline_score"))
+    candidate = _number(scoring.get("candidate_score"))
+    if baseline is not None or candidate is not None:
+        scores = ["?" if score is None else f"{score:.4f}" for score in (baseline, candidate)]
+        label += ": " + " -> ".join(scores)
+
+    details = []
+    improvement = _number(scoring.get("relative_improvement"))
+    if improvement is not None:
+        if direction == "lower_is_better":
+            details.append(f"{-improvement:+.1%}")
+        else:
+            details.append(f"{improvement:+.1%} improvement")
+    p_value = _number(scoring.get("p_value"))
+    paired = scoring.get("paired_test")
+    if p_value is not None:
+        details.append(f"p={p_value:.3g}" + (f" via {paired}" if paired else ""))
+    elif paired:
+        details.append(str(paired))
+    return f"{label} ({', '.join(details)})" if details else label
+
+
+def _signal_summary(contract: dict[str, Any]) -> str:
+    parts = [contract.get("schema"), contract.get("as_of_semantics")]
+    license_id = contract.get("license")
+    if not isinstance(license_id, str) or not license_id.strip():
+        parts.append("commercial license unreported")
+    elif license_id not in _FORECAST_LICENSES:
+        parts.append(f"{license_id} (outside forecasting license allowlist)")
+    else:
+        parts.append(license_id)
+    horizon, freq = contract.get("horizon"), contract.get("freq")
+    if horizon is not None:
+        parts.append(f"horizon={horizon}" + (f" ({freq})" if freq else ""))
+    elif freq:
+        parts.append(f"freq={freq}")
+    return " · ".join(str(part) for part in parts if part)
+
+
+def _conformance_summary(conformance: dict[str, Any]) -> str:
+    rule = conformance.get("rule") or "Rule unreported"
+    conforms = conformance.get("conforms")
+    if conforms is True:
+        result = "conforms"
+    elif conforms is False:
+        invariant = conformance.get("violated_invariant")
+        result = f"violated {invariant}" if invariant else "does not conform"
+        if conformance.get("failing_line") is not None:
+            result += f" at line {conformance['failing_line']}"
+    else:
+        result = "result unreported"
+    steps = conformance.get("steps")
+    if isinstance(steps, list):
+        steps = len(steps)
+    if type(steps) is int:
+        result += f" ({steps} {'step' if steps == 1 else 'steps'})"
+    return f"{rule}: {result}"
+
+
 def _render_panel(
     project: dict[str, Any],
     inspection: dict[str, Any],
@@ -260,6 +345,20 @@ def _render_panel(
     blocks: list[RenderableType] = [grid]
     rerun_test = inspection.get("rerun_test") or project.get("rerun_test")
     if isinstance(rerun_test, dict):
+        forecasting = rerun_test.get("kind") == "forecasting"
+        scoring = rerun_test.get("scoring")
+        if isinstance(scoring, dict):
+            grid.add_row("Scoring", Text(_scoring_summary(scoring)))
+        elif forecasting:
+            grid.add_row("Scoring", "Unreported")
+        signal = rerun_test.get("signal_contract")
+        if isinstance(signal, dict) or forecasting:
+            grid.add_row(
+                "Signal contract", Text(_signal_summary(signal if isinstance(signal, dict) else {}))
+            )
+        conformance = rerun_test.get("conformance")
+        if isinstance(conformance, dict):
+            grid.add_row("Conformance", Text(_conformance_summary(conformance)))
         training = rerun_test.get("training")
         prompt_mode = rerun_test.get("inference_prompt_mode") or (
             training.get("inference_prompt_mode") if isinstance(training, dict) else None
@@ -413,6 +512,7 @@ def project_package(
     }
     if inspect_archive:
         payload["rerun_test"] = inspection.get("rerun_test") or project.get("rerun_test")
+        payload.update(_evidence_blocks(payload["rerun_test"]))
         if inspection.get("inference_prompt_mode"):
             payload["inference_prompt_mode"] = inspection["inference_prompt_mode"]
         if inspection.get("serve_files"):
@@ -440,7 +540,8 @@ ACCOUNT.add_command(
         "project-package",
         callback=project_package,
         help="Download a delivered Techtree project package, verify its SHA-256 checksum before "
-        "writing to disk, and inspect uplift-package/2 metadata (including Prompt Alignment).",
+        "writing to disk, and inspect package metadata including forecast scores, signal "
+        "contracts, conformance results, and Prompt Alignment.",
         params=[
             click.Argument(["project_id"], metavar="ID"),
             click.Option(
