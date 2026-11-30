@@ -3,13 +3,12 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
-## Unreleased
+## 1.15.0 — 2026-11-30
 
-- `regents techtree formal sign <draft.json>` turns a browser report or bundled objects into a verified proof for `formal submit --file`. Signing defaults to hybrid Ed25519 and ML-DSA-65. Use `--algorithm` to select a signer, `--key-dir` to reuse keys from another directory, `--out` to choose the proof path, and `--json` for the report digest, signer, summary, and submit command.
-- `regents techtree proof verify <path>` verifies signed Post-Math formal proofs, crypto conformance reports, and Everystate reports offline. Use `--json` for the signer, report summary, and checks.
-
-- `regents techtree orders create --lane forecasting` accepts intake directories and archives containing CSV or Parquet series. Both inputs enforce the same archive limits.
-- `regents techtree account project-package` displays forecast scores, signal contract licenses and horizons, and conformance results. With inspection enabled, `--json` also exposes the full `scoring`, `signal_contract`, and `conformance` objects when present.
+- **`regents techtree formal sign <draft.json>`** signs browser-exported or factory-emitted Post-Math reports and bundled drafts locally into verified `techtree.post-math.proof.v1alpha1` bundles ready for `regents techtree formal submit --file`. Defaults to hybrid `Ed25519` + FIPS 204 `ML-DSA-65` (`--algorithm hybrid|mldsa65|ed25519`) with persistent `0o600` owner-only local keys in `--key-dir`, strict RFC 8785 digest verification, anti-smuggling checks, and fail-closed `verify_post_math` before writing.
+- **`regents techtree proof verify <path>`** verifies signed Post-Math `FormalProofReport`, `CryptoConformanceReport`, and `StateMachineConformanceReport` (Everystate) bundles offline across `Ed25519`, `ML-DSA-65`, and `hybrid_ed25519_mldsa65`, rejecting duplicate JSON keys, non-RFC-8259 constants, and special files.
+- **Forecasting lane & Uplift Factory conformance receipts.** `regents techtree orders create --lane forecasting` accepts CSV and Parquet intake folders/archives under strict archive limits, and `regents techtree account project-package` displays forecast scores, commercial-license signal contracts, and Everystate trace conformance receipts.
+- **Synced all five unified `regents.sh` platform contracts (`autolaunch`, `keyfleet`, `patchbay`, `protocol`, `techtree`) to `regents-ai/regents` `4d1507c1`** with strict 3-way CLI / WebMCP / Hosted `/mcp` parity.
 
 ## 1.14.0 — 2026-11-30
 

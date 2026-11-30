@@ -133,7 +133,10 @@ RUNS: dict[str, list[Run]] = {
         Run("treasury get <fleet>", {"fleet": "regents_club"}),
         Run("workspace pulse <fleet>", {"fleet": "regents_club"}),
         Run("proposals list <fleet>", {"fleet": "regents_club"}),
+        Run("skills list"),
         Run("fleets seasons <fleet>", {"fleet": "regents_club"}),
+        Run("fleets leaderboard <fleet>", {"fleet": "regents_club"}),
+        Run("fleets trading-takes <fleet>", {"fleet": "regents_club"}),
         Run(
             "fleets season <fleet> <number>",
             {"fleet": "regents_club", "number": ("fleets seasons <fleet>", "seasons.0.number")},
@@ -151,6 +154,9 @@ RUNS: dict[str, list[Run]] = {
         Run("sites list"),
         Run("services list"),
         Run("services endpoints"),
+        Run("automations list"),
+        Run("digest"),
+        Run("reviews list"),
         Run("validate <url>", {"url": "https://regents.sh/patchbay/bench/mpp-test"}),
         Run("security criticals"),
         Run("security check-stack --manifest <manifest>", {"manifest": "drupal/core@11.4.13"}),
@@ -196,6 +202,7 @@ RUNS: dict[str, list[Run]] = {
             },
         ),
         Run("offers list", refuses=("not_found", 404)),
+        Run("offers verify --manifest-json <manifest>", {"manifest": "{}"}),
         Run(
             "offers campaign <campaign-id>",
             {"campaign-id": "0x0000000000000000000000000000000000000000000000000000000000000000"},
@@ -215,6 +222,7 @@ RUNS: dict[str, list[Run]] = {
         Run("literature list"),
         Run("research list"),
         Run("research show <id>", {"id": ("research list", "papers.0.id")}),
+        Run("staking summary"),
         # There is no list of profiles, so this reads the not-found answer.
         Run(
             "profiles show <slug>",
