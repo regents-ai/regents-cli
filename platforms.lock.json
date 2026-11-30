@@ -1,7 +1,7 @@
 {
   "ash-template": {
     "repository": "regents-ai/ash-template",
-    "commit": "d7f9d3d80925bc66a64965f5075dea64f4044b26",
+    "commit": "7590ae4489b52d1d96ca8d7ab707a2f690ef6801",
     "files": {
       "cli/commands.json": {
         "copy": "src/regents_cli/platforms/ash-template/commands.json",
