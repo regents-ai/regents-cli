@@ -7,18 +7,24 @@ run a Climb. A broken proof is a typed failure with the failed checks, not a pri
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
+from io import BufferedReader
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import click
 from rich.console import RenderableType
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 
 from regents_cli import output
 from regents_cli.next_steps import done
 from regents_cli.techtree import paths
 from regents_cli.techtree.commands.answers import JSON, emit, warnings
 from regents_cli.techtree.commands.publish import publication_service
+from regents_cli.techtree.constants import PUBLICATION_SUBMISSION_SCHEMA_VERSION
 from regents_cli.techtree.errors import NotFoundError, ValidationError, VerificationError
 from regents_cli.techtree.identity.models import (
     VerificationMessage,
@@ -27,10 +33,10 @@ from regents_cli.techtree.identity.models import (
 )
 from regents_cli.techtree.ids import validate_id
 from regents_cli.techtree.models.base import JsonValue
-from regents_cli.techtree.publication.downloaded import (
-    is_downloaded_bundle,
-    verify_downloaded_bundle,
-)
+from regents_cli.techtree.post_math import MAX_BYTES, PROOF_VERSION, verify_post_math
+from regents_cli.techtree.post_math_reports import refuse
+from regents_cli.techtree.presentation.sanitize import sanitize_label
+from regents_cli.techtree.publication.downloaded import verify_downloaded_bundle
 from regents_cli.techtree.publication.offer import publication_step
 from regents_cli.techtree.receipts.bundle import (
     BUNDLE_MANIFEST_FILENAME,
@@ -47,12 +53,31 @@ _MARK: Final[dict[VerificationStatus, output.CheckStatus]] = {
     "failed": "fail",
 }
 
-type ProofTargetKind = Literal["bundle", "report", "published"]
+type ProofTargetKind = Literal["bundle", "file", "report", "published"]
 
 
 def verify(target: str, as_json: bool) -> None:
     runs_dir = paths.home().runs_dir
     path, kind = resolve_proof_target(target, runs_dir=runs_dir)
+    if kind == "file":
+        document = _read_proof_file(path)
+        schema = document.get("schema_version")
+        if schema == PROOF_VERSION or ("manifest" in document and "objects" in document):
+            post_math = verify_post_math(document)
+            post_math.update(target=target, kind="post_math")
+            emit(
+                post_math,
+                as_json=as_json,
+                shown=[_post_math_panel(post_math)],
+                next_steps=[done("Offline verification is complete.")],
+            )
+            return
+        if path.name == BUNDLE_MANIFEST_FILENAME:
+            path, kind = path.parent, "bundle"
+        elif schema == PUBLICATION_SUBMISSION_SCHEMA_VERSION:
+            kind = "published"
+        else:
+            kind = "report"
     verifier = LocalProofVerifier()
     if kind == "published":
         result = verify_downloaded_bundle(path)
@@ -91,17 +116,12 @@ def verify(target: str, as_json: bool) -> None:
 
 
 def resolve_proof_target(target: str, *, runs_dir: Path) -> tuple[Path, ProofTargetKind]:
-    """A directory is a bundle; a file is a downloaded Result bundle or a signed report;
-    anything else is a run identifier looked up on this machine."""
+    """Locate a proof directory, a standalone file, or the proof for a local run."""
     candidate = Path(target).expanduser()
     if candidate.is_dir():
         return candidate, "bundle"
     if candidate.is_file():
-        if candidate.name == BUNDLE_MANIFEST_FILENAME:
-            return candidate.parent, "bundle"
-        if is_downloaded_bundle(candidate):
-            return candidate, "published"
-        return candidate, "report"
+        return candidate, "file"
     missing = NotFoundError(
         f"there is no proof to verify for {target}: no such run, directory or file",
         code=PROOF_TARGET_NOT_FOUND,
@@ -115,6 +135,120 @@ def resolve_proof_target(target: str, *, runs_dir: Path) -> tuple[Path, ProofTar
     if directory.is_dir():
         return directory, "bundle"
     raise missing
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            key.encode("utf-8")
+            refuse("document", f"Proof names {key} twice in one object.")
+        obj[key] = value
+    return obj
+
+
+def _header_token(stream: BufferedReader) -> str:
+    """Read punctuation or a short JSON string from the start of a large legacy proof."""
+    while block := stream.peek(1):
+        skipped = len(block) - len(block.lstrip(b" \t\r\n"))
+        stream.read(skipped)
+        if skipped < len(block):
+            break
+    first = stream.read(1)
+    if first != b'"':
+        return first.decode("ascii", errors="replace")
+    # The longest recognized identifier, fully Unicode-escaped, fits in 256 bytes.
+    token = bytearray(first)
+    while len(token) <= 256:
+        char = stream.read(1)
+        if not char:
+            break
+        token.extend(char)
+        if char == b'"':
+            value: str = json.loads(token)
+            return value
+    return ""
+
+
+def _large_legacy_file(stream: BufferedReader) -> bool:
+    # Legacy reports and publications have disjoint first keys from Post-Math,
+    # except schema_version, whose value identifies a publication.
+    stream.seek(0)
+    if _header_token(stream) != "{":
+        return False
+    first = _header_token(stream)
+    if first == "schema_version":
+        return (
+            _header_token(stream) == ":"
+            and _header_token(stream) == PUBLICATION_SUBMISSION_SCHEMA_VERSION
+        )
+    return first in ("files", "bundle_digest", "run_id", "payload", "payload_digest", "signature")
+
+
+def _read_proof_file(path: Path) -> dict[str, Any]:
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+            if len(raw) > MAX_BYTES:
+                if not _large_legacy_file(stream):
+                    refuse("document", f"the proof is larger than {MAX_BYTES} bytes")
+                stream.seek(0)
+                raw = stream.read()
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
+    except OSError:
+        refuse("document", "the proof file could not be read")
+    except (ValueError, RecursionError):
+        refuse("document", "Proof isn't valid JSON.")
+    if not isinstance(document, dict):
+        refuse("document", "Proof must be a JSON object.")
+    if len(raw) > MAX_BYTES and (
+        "manifest" in document or document.get("schema_version") == PROOF_VERSION
+    ):
+        refuse("document", f"the proof is larger than {MAX_BYTES} bytes")
+    return document
+
+
+def _post_math_panel(answer: dict[str, JsonValue]) -> Panel:
+    summary = answer["summary"]
+    assert isinstance(summary, dict)
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="bold")
+    grid.add_column(overflow="fold")
+
+    def row(label: str, value: JsonValue) -> None:
+        grid.add_row(Text(label), Text(sanitize_label(str(value))))
+
+    row("Report", answer["report_kind"])
+    if "prover" in summary:
+        row("Prover", summary["prover"])
+    if "theorem_name" in summary:
+        row("Theorem", summary["theorem_name"])
+        row("Verdict", summary["claim_classification"])
+        axioms = summary["axioms_used"]
+        assert isinstance(axioms, list)
+        row("Axioms", ", ".join(map(str, axioms)) or "None")
+        row("Sorry count", summary["sorry_count"])
+    elif "spec_module" in summary:
+        row("Module", summary["spec_module"])
+        row("Verdict", summary["verdict"])
+        row("Model status", summary["model_status"])
+        row("Distinct states", summary["distinct_states"])
+        row("Max depth", summary["max_depth"])
+        row(
+            "Planted bugs caught",
+            f"{summary['planted_bugs_caught']} of {summary['planted_bugs_total']}",
+        )
+        row("Conforming traces", f"{summary['traces_conforming']} of {summary['traces_total']}")
+    else:
+        row("Target", summary["target"])
+        row("Verdict", summary["verdict"])
+        row("Checks passed", f"{summary['passed_checks']} of {summary['total_checks']}")
+    signer = Text(str(answer["signer_algorithm"]))
+    if answer["post_quantum_signed"]:
+        signer.append("  PQ", style="bold cyan")
+    grid.add_row(Text("Signer"), signer)
+    row("Attestation", answer["attestation"])
+    return Panel(grid, title="Verified Post-Math proof", title_align="left", expand=False)
 
 
 def _run_of(bundle: Path, runs_dir: Path) -> str | None:
@@ -253,6 +387,6 @@ PROOF.add_command(
         callback=verify,
         params=[click.Argument(["target"], metavar="TARGET"), JSON],
         help="Check a proof: a run identifier, a proof bundle directory, a Result bundle "
-        "downloaded from the run log, or a signed uplift-report file.",
+        "downloaded from the run log, a signed uplift report, or a Post-Math proof JSON file.",
     )
 )

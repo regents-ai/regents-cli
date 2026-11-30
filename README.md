@@ -296,6 +296,8 @@ regents techtree run status <run id>
 regents techtree forge inspect-skill <Skill folder>
 ```
 
+- Verify a downloaded Post-Math proof offline with `regents techtree proof verify <path>`.
+  Add `--json` to read the report kind, signer, attestation, and verified summary.
 - Everything Techtree keeps lives in `~/.regents/techtree`. If you used the `techtree` command
   before, move its folder there once, by hand, including `identities/` (the key that signs your
   runs and withdrawals): on macOS it was `~/Library/Application Support/techtree`, on Linux

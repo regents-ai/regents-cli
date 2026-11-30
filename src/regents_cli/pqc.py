@@ -104,6 +104,9 @@ def generate_pq_keypair() -> PqKey:
     )
 
 
+generate_mldsa65_keypair = generate_pq_keypair
+
+
 def save_pq_key(key: PqKey, path: Path | None = None) -> Path:
     """Persist `key` atomically with `0o600` owner-only permissions."""
     target = path or pq_key_file()

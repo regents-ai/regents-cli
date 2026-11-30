@@ -109,6 +109,24 @@ def canonical_json_bytes(value: object) -> bytes:
         raise ValidationError(f"value cannot be canonicalized: {error}") from error
 
 
+def _binary64_numbers(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return {key: _binary64_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_binary64_numbers(item) for item in value]
+    if type(value) is int:
+        try:
+            return float(value)
+        except OverflowError as error:
+            raise ValidationError("number exceeds the binary64 range") from error
+    return value
+
+
+def canonical_bytes(value: JsonValue) -> bytes:
+    """Post-Math hashes JSON numbers as binary64, including integer literals, as Elixir does."""
+    return canonical_json_bytes(_binary64_numbers(value))
+
+
 def sha256_digest_bytes(data: bytes) -> Digest:
     """`sha256:<hex>` of raw bytes."""
     return f"{DIGEST_PREFIX}{hashlib.sha256(data).hexdigest()}"

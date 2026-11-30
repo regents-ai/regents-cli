@@ -5,6 +5,8 @@ PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
 ## Unreleased
 
+- `regents techtree proof verify <path>` verifies signed Post-Math formal proofs, crypto conformance reports, and Everystate reports offline. Use `--json` for the signer, report summary, and checks.
+
 - `regents techtree orders create --lane forecasting` accepts intake directories and archives containing CSV or Parquet series. Both inputs enforce the same archive limits.
 - `regents techtree account project-package` displays forecast scores, signal contract licenses and horizons, and conformance results. With inspection enabled, `--json` also exposes the full `scoring`, `signal_contract`, and `conformance` objects when present.
 
