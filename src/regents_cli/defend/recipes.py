@@ -11,6 +11,90 @@ _FROM_RE = re.compile(r"^\s*FROM(?:\s+--[A-Za-z0-9_=-]+)*\s+(\S+)(?:\s+AS\s+(\S+
 _USER_RE = re.compile(r"^\s*USER\s+(\S+)", re.IGNORECASE)
 _ANCHOR_RE = re.compile(r"^\s*(?:EXPOSE|HEALTHCHECK|ENTRYPOINT|CMD)\b", re.IGNORECASE)
 _ALLOW_ROOT_RE = re.compile(r"^\s*#\s*defend:allow-root:", re.IGNORECASE)
+_ALLOW_LEGACY_OPENSSL_RE = re.compile(r"^\s*#\s*defend:allow-legacy-openssl:", re.IGNORECASE)
+_ALLOW_CLASSICAL_KEX_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-classical-kex:", re.IGNORECASE)
+_ALLOW_TLS12_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-tls12:", re.IGNORECASE)
+_ALLOW_LEGACY_CRYPTO_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-legacy-crypto:", re.IGNORECASE)
+
+_LEGACY_DEBIAN_CODENAME_RE = re.compile(r"\b(bookworm|bullseye|buster)\b", re.IGNORECASE)
+_LEGACY_UBUNTU_RE = re.compile(
+    r"(?:^|/)ubuntu:(?:20\.04|22\.04|focal|jammy)\b",
+    re.IGNORECASE,
+)
+
+# Matches single-line rustls dependency declarations in Cargo.toml.
+_RUSTLS_TOML_LINE_RE = re.compile(r"^(\s*rustls\s*=\s*\{)(.*)(\}\s*(?:#.*)?)$")
+_FEATURES_LIST_RE = re.compile(r"(features\s*=\s*\[)([^\]]*)(\])")
+_RING_FEATURE_RE = re.compile(r'(["\'])ring\1')
+_AWS_LC_RS_FEATURE_RE = re.compile(r'(["\'])aws-lc-rs\1')
+_DEFAULT_FEATURES_FALSE_RE = re.compile(r"\bdefault-features\s*=\s*false\b")
+
+# TLS 1.3 minimum enforcement across nginx, HAProxy, Caddy, and Elixir/Erlang :ssl configs.
+_NGINX_SSL_PROTOCOLS_RE = re.compile(
+    r"^(\s*ssl_protocols\s+)([^;#]+)(;.*)$",
+    re.IGNORECASE,
+)
+_HAPROXY_SSL_MIN_VER_RE = re.compile(
+    r"^(\s*ssl-min-ver\s+)(TLSv1(?:\.[012])?(?!\.\d))(.*)$",
+    re.IGNORECASE,
+)
+_CADDY_PROTOCOLS_RE = re.compile(
+    r"^(\s*protocols\s+)([^#\n]+)(.*)$",
+    re.IGNORECASE,
+)
+_ERLANG_TLS_VERSIONS_RE = re.compile(
+    r"(\bversions\s*:\s*\[)([^\]]*)(\])",
+)
+_LEGACY_TLS_TOKEN_RE = re.compile(
+    r"\b(?:TLSv1(?:\.[012])?(?!\.\d)|tls1\.[012]|SSLv[23])\b|:\"tlsv1\.[012]\"|:'tlsv1\.[012]'",
+    re.IGNORECASE,
+)
+
+# P0 broken cryptographic primitives (matches Campaign 5 CBOM-Auditor-14B p0_broken taxonomy).
+_P0_BROKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "MD5",
+        re.compile(
+            r"\b(?:hashlib\.md5|crypto\.createHash\(\s*['\"]md5['\"]|:crypto\.hash\(\s*:md5\b|md5\.New\(|MessageDigest\.getInstance\(\s*['\"]MD5['\"])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "SHA-1",
+        re.compile(
+            r"\b(?:hashlib\.sha1|crypto\.createHash\(\s*['\"]sha1['\"]|:crypto\.hash\(\s*:sha\b|sha1\.New\(|MessageDigest\.getInstance\(\s*['\"]SHA-?1['\"])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "RC4",
+        re.compile(
+            r"\b(?:ARC4|RC4|EVP_rc4|rc4_init)\b|['\"]rc4['\"]",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "AES-ECB",
+        re.compile(
+            r"\b(?:MODE_ECB|AES/ECB|aes-(?:128|192|256)-ecb|:aes_(?:128|192|256)_ecb)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "DES/3DES",
+        re.compile(
+            r"\b(?:DESede|3DES|des-ede3|TripleDES|:des_ede3_cbc|:des_cbc)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "RSA-1024",
+        re.compile(
+            r"(?:key_size|modulusLength|bits)\s*[:=]\s*1024\b|\bgenerate_key\(\s*:rsa\s*,\s*\{\s*1024\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -22,6 +106,10 @@ class RecipeSpec:
     check_kind: str
     summary: str
     supports_apply: bool = True
+    default_file: str | None = None
+    default_posture_note: str = (
+        "Implemented in source; rebuild and live deploy still required to enforce."
+    )
 
 
 @dataclass(frozen=True)
@@ -45,8 +133,8 @@ class CheckOutcome:
     status: Literal["fail", "pass"]
     findings: int
     summary: str
-    effective_user: str | None
-    recommended_user: str | None
+    effective_user: str | None = None
+    recommended_user: str | None = None
 
 
 RECIPES: dict[str, RecipeSpec] = {
@@ -59,6 +147,67 @@ RECIPES: dict[str, RecipeSpec] = {
             "and can insert the image's canonical unprivileged USER directive."
         ),
         supports_apply=True,
+        default_file="Dockerfile",
+        default_posture_note=(
+            "Implemented in source; image rebuild and live deploy still required to enforce."
+        ),
+    ),
+    "dockerfile-openssl35-pqc-runtime": RecipeSpec(
+        recipe_id="dockerfile-openssl35-pqc-runtime",
+        title="Dockerfile OpenSSL 3.5+ PQC Runtime",
+        check_kind="dockerfile-debian-openssl35-runtime",
+        summary=(
+            "Checks that a Dockerfile's final runtime stage avoids legacy Debian bookworm/"
+            "bullseye (OpenSSL <= 3.0) so native FIPS 203/204 ML-KEM and ML-DSA work, and can "
+            "upgrade to trixie."
+        ),
+        supports_apply=True,
+        default_file="Dockerfile",
+        default_posture_note=(
+            "Upgraded runtime base image in source; container rebuild and deploy required."
+        ),
+    ),
+    "rustls-pq-kex-preference": RecipeSpec(
+        recipe_id="rustls-pq-kex-preference",
+        title="Rustls aws-lc-rs Post-Quantum Provider",
+        check_kind="cargo-rustls-aws-lc-rs-provider",
+        summary=(
+            "Checks Cargo.toml rustls dependencies for ring-only crypto providers that lack hybrid "
+            "X25519MLKEM768 key exchange and can switch features to aws-lc-rs."
+        ),
+        supports_apply=True,
+        default_file="Cargo.toml",
+        default_posture_note=(
+            "Switched rustls provider in Cargo.toml; verify kx_groups order, rebuild, and release."
+        ),
+    ),
+    "tls-minimum-v13-config": RecipeSpec(
+        recipe_id="tls-minimum-v13-config",
+        title="TLS 1.3 Minimum Protocol Enforcement",
+        check_kind="tls-config-minimum-version-1-3",
+        summary=(
+            "Checks nginx, HAProxy, Caddy, or Erlang/Elixir TLS configs for legacy TLS 1.0/1.1/1.2 "
+            "downgrade paths that strip hybrid PQ key exchange and can enforce TLS 1.3 only."
+        ),
+        supports_apply=True,
+        default_file=None,
+        default_posture_note=(
+            "Enforced TLS 1.3 minimum in config source; reload edge and probe live to verify."
+        ),
+    ),
+    "cbom-p0-broken-primitives": RecipeSpec(
+        recipe_id="cbom-p0-broken-primitives",
+        title="P0 Broken Cryptographic Primitives Audit",
+        check_kind="source-p0-broken-crypto-scan",
+        summary=(
+            "Scans a source file for P0 broken cryptographic primitives (MD5, SHA-1, RC4, AES-ECB, "
+            "DES/3DES, RSA-1024) while skipping comments and allowlisted lines."
+        ),
+        supports_apply=False,
+        default_file=None,
+        default_posture_note=(
+            "Verified P0 broken primitives removed in source; run test suite and deploy to enforce."
+        ),
     ),
 }
 
@@ -82,7 +231,6 @@ def _recommended_user_for_base(base_image: str) -> str:
 
 def _parse_dockerfile_stages(text: str) -> list[StageAudit]:
     lines = text.splitlines()
-    # Track raw stage boundaries (0-indexed inclusive line bounds).
     raw_stages: list[tuple[str, str | None, int, int]] = []
     current_base: str | None = None
     current_name: str | None = None
@@ -125,6 +273,11 @@ def _parse_dockerfile_stages(text: str) -> list[StageAudit]:
     return audits
 
 
+# ---------------------------------------------------------------------------
+# Recipe 1: container-nonroot-runtime
+# ---------------------------------------------------------------------------
+
+
 def check_container_nonroot_runtime(dockerfile_text: str) -> CheckOutcome:
     """Check whether the final runtime stage of a Dockerfile runs as a non-root user."""
     stages = _parse_dockerfile_stages(dockerfile_text)
@@ -133,8 +286,6 @@ def check_container_nonroot_runtime(dockerfile_text: str) -> CheckOutcome:
             status="fail",
             findings=1,
             summary="No FROM stage found in Dockerfile.",
-            effective_user=None,
-            recommended_user=None,
         )
     final = stages[-1]
     if final.allow_root_annotated:
@@ -143,7 +294,6 @@ def check_container_nonroot_runtime(dockerfile_text: str) -> CheckOutcome:
             findings=0,
             summary="Final runtime stage carries an explicit defend:allow-root justification.",
             effective_user=final.effective_user or "root",
-            recommended_user=None,
         )
     if final.is_nonroot:
         return CheckOutcome(
@@ -154,7 +304,6 @@ def check_container_nonroot_runtime(dockerfile_text: str) -> CheckOutcome:
                 f"across {len(stages)} stage(s)."
             ),
             effective_user=final.effective_user,
-            recommended_user=None,
         )
     recommended = _recommended_user_for_base(final.base_image)
     current = final.effective_user or "root (default)"
@@ -171,10 +320,7 @@ def check_container_nonroot_runtime(dockerfile_text: str) -> CheckOutcome:
 
 
 def apply_container_nonroot_runtime(dockerfile_text: str) -> tuple[str, bool, str]:
-    """Insert a canonical non-root USER directive into the final runtime stage if missing.
-
-    Returns `(updated_text, changed, user_name)`.
-    """
+    """Insert a canonical non-root USER directive into the final runtime stage if missing."""
     before = check_container_nonroot_runtime(dockerfile_text)
     if before.status == "pass":
         return dockerfile_text, False, before.effective_user or "nonroot"
@@ -188,8 +334,6 @@ def apply_container_nonroot_runtime(dockerfile_text: str) -> tuple[str, bool, st
     trailing_newline = dockerfile_text.endswith("\n")
     lines = dockerfile_text.splitlines()
 
-    # Insert immediately before the first runtime declaration (EXPOSE/HEALTHCHECK/ENTRYPOINT/CMD)
-    # in the final stage, or at the end of the final stage if none exist.
     insert_at = final.end_line + 1
     for idx in range(final.start_line + 1, final.end_line + 1):
         if _ANCHOR_RE.match(lines[idx]):
@@ -205,14 +349,374 @@ def apply_container_nonroot_runtime(dockerfile_text: str) -> tuple[str, bool, st
     return updated_text, True, chosen_user
 
 
+# ---------------------------------------------------------------------------
+# Recipe 2: dockerfile-openssl35-pqc-runtime
+# ---------------------------------------------------------------------------
+
+
+def check_dockerfile_openssl35_pqc_runtime(dockerfile_text: str) -> CheckOutcome:
+    """Check that the final runtime stage avoids Debian bookworm/bullseye or Ubuntu <= 22.04."""
+    stages = _parse_dockerfile_stages(dockerfile_text)
+    if not stages:
+        return CheckOutcome(
+            status="fail",
+            findings=1,
+            summary="No FROM stage found in Dockerfile.",
+        )
+    lines = dockerfile_text.splitlines()
+    final = stages[-1]
+    for line in lines[final.start_line : final.end_line + 1]:
+        if _ALLOW_LEGACY_OPENSSL_RE.match(line):
+            return CheckOutcome(
+                status="pass",
+                findings=0,
+                summary="Final runtime stage carries an explicit defend:allow-legacy-openssl note.",
+            )
+
+    legacy_deb = _LEGACY_DEBIAN_CODENAME_RE.search(final.base_image)
+    if legacy_deb:
+        codename = legacy_deb.group(1).lower()
+        return CheckOutcome(
+            status="fail",
+            findings=1,
+            summary=(
+                f"Final runtime stage uses Debian {codename} (OpenSSL < 3.5, lacks native "
+                f"ML-KEM/ML-DSA); upgrade base image to trixie."
+            ),
+        )
+    if _LEGACY_UBUNTU_RE.search(final.base_image):
+        return CheckOutcome(
+            status="fail",
+            findings=1,
+            summary=(
+                "Final runtime stage uses legacy Ubuntu (OpenSSL < 3.5, lacks native "
+                "ML-KEM/ML-DSA); upgrade to Debian trixie or OpenSSL 3.5+."
+            ),
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary=(
+            f"Final runtime stage avoids legacy Debian/Ubuntu OpenSSL < 3.5 base images "
+            f"across {len(stages)} stage(s)."
+        ),
+    )
+
+
+def apply_dockerfile_openssl35_pqc_runtime(dockerfile_text: str) -> tuple[str, bool, str]:
+    """Upgrade legacy Debian codenames (bookworm/bullseye/buster) in the final stage to trixie."""
+    before = check_dockerfile_openssl35_pqc_runtime(dockerfile_text)
+    if before.status == "pass":
+        return dockerfile_text, False, "trixie"
+
+    stages = _parse_dockerfile_stages(dockerfile_text)
+    if not stages:
+        raise ValueError("Cannot repair Dockerfile with no FROM stage.")
+    final = stages[-1]
+    if not _LEGACY_DEBIAN_CODENAME_RE.search(final.base_image):
+        raise ValueError(
+            "Automatic repair supports Debian bookworm/bullseye/buster base images; "
+            "upgrade non-Debian OpenSSL < 3.5 images manually."
+        )
+
+    trailing_newline = dockerfile_text.endswith("\n")
+    lines = dockerfile_text.splitlines()
+    old_from = lines[final.start_line]
+    new_from = _LEGACY_DEBIAN_CODENAME_RE.sub("trixie", old_from, count=1)
+    lines[final.start_line] = new_from
+    updated_text = "\n".join(lines) + ("\n" if trailing_newline else "")
+    return updated_text, new_from != old_from, "trixie"
+
+
+# ---------------------------------------------------------------------------
+# Recipe 3: rustls-pq-kex-preference
+# ---------------------------------------------------------------------------
+
+
+def check_rustls_pq_kex_preference(cargo_toml_text: str) -> CheckOutcome:
+    """Check Cargo.toml for rustls pinned to ring or missing aws-lc-rs hybrid PQ crypto provider."""
+    lines = cargo_toml_text.splitlines()
+    if any(_ALLOW_CLASSICAL_KEX_RE.match(line) for line in lines):
+        return CheckOutcome(
+            status="pass",
+            findings=0,
+            summary="Cargo.toml carries an explicit defend:allow-classical-kex justification.",
+        )
+
+    rustls_lines = 0
+    bad_ring = 0
+    bad_no_provider = 0
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _RUSTLS_TOML_LINE_RE.match(line)
+        if not match:
+            continue
+        rustls_lines += 1
+        body = match.group(2)
+        has_aws = bool(_AWS_LC_RS_FEATURE_RE.search(body))
+        has_ring = bool(_RING_FEATURE_RE.search(body))
+        no_default = bool(_DEFAULT_FEATURES_FALSE_RE.search(body))
+        if has_ring and not has_aws:
+            bad_ring += 1
+        elif no_default and not has_aws:
+            bad_no_provider += 1
+
+    total_bad = bad_ring + bad_no_provider
+    if total_bad > 0:
+        detail = (
+            "uses ring without aws-lc-rs"
+            if bad_ring > 0
+            else "disables default-features without aws-lc-rs"
+        )
+        return CheckOutcome(
+            status="fail",
+            findings=total_bad,
+            summary=(
+                f"Found {total_bad} rustls dependency entry that {detail}, blocking hybrid "
+                "X25519MLKEM768 key exchange."
+            ),
+        )
+    if rustls_lines == 0:
+        return CheckOutcome(
+            status="pass",
+            findings=0,
+            summary="No ring-only rustls inline dependency entries found in Cargo.toml.",
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary=(
+            f"All {rustls_lines} rustls Cargo.toml dependency entry/entries allow aws-lc-rs "
+            "for hybrid PQ key exchange."
+        ),
+    )
+
+
+def apply_rustls_pq_kex_preference(cargo_toml_text: str) -> tuple[str, bool, str]:
+    """Switch ring-only or providerless rustls entries in Cargo.toml to aws-lc-rs."""
+    before = check_rustls_pq_kex_preference(cargo_toml_text)
+    if before.status == "pass":
+        return cargo_toml_text, False, "aws-lc-rs"
+
+    trailing_newline = cargo_toml_text.endswith("\n")
+    lines = cargo_toml_text.splitlines()
+    changed = False
+    new_lines: list[str] = []
+
+    for line in lines:
+        match = _RUSTLS_TOML_LINE_RE.match(line)
+        if not match:
+            new_lines.append(line)
+            continue
+        prefix, body, suffix = match.group(1), match.group(2), match.group(3)
+        has_aws = bool(_AWS_LC_RS_FEATURE_RE.search(body))
+        has_ring = bool(_RING_FEATURE_RE.search(body))
+        no_default = bool(_DEFAULT_FEATURES_FALSE_RE.search(body))
+
+        if has_ring and not has_aws:
+            updated_body = _RING_FEATURE_RE.sub('"aws-lc-rs"', body)
+            new_lines.append(f"{prefix}{updated_body}{suffix}")
+            changed = True
+        elif no_default and not has_aws:
+            feat_match = _FEATURES_LIST_RE.search(body)
+            if feat_match:
+                existing = feat_match.group(2).strip()
+                new_list = f'"aws-lc-rs", {existing}' if existing else '"aws-lc-rs"'
+                updated_body = (
+                    body[: feat_match.start()]
+                    + f"{feat_match.group(1)}{new_list}{feat_match.group(3)}"
+                    + body[feat_match.end() :]
+                )
+            else:
+                updated_body = body.rstrip() + ', features = ["aws-lc-rs"]'
+            new_lines.append(f"{prefix}{updated_body}{suffix}")
+            changed = True
+        else:
+            new_lines.append(line)
+
+    updated_text = "\n".join(new_lines) + ("\n" if trailing_newline else "")
+    return updated_text, changed, "aws-lc-rs"
+
+
+# ---------------------------------------------------------------------------
+# Recipe 4: tls-minimum-v13-config
+# ---------------------------------------------------------------------------
+
+
+def check_tls_minimum_v13_config(config_text: str) -> CheckOutcome:
+    """Check TLS server config for legacy TLS 1.0/1.1/1.2 downgrade paths."""
+    lines = config_text.splitlines()
+    if any(_ALLOW_TLS12_RE.match(line) for line in lines):
+        return CheckOutcome(
+            status="pass",
+            findings=0,
+            summary="TLS config carries an explicit defend:allow-tls12 justification.",
+        )
+
+    findings = 0
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+            continue
+        if (
+            (_NGINX_SSL_PROTOCOLS_RE.match(line) and _LEGACY_TLS_TOKEN_RE.search(line))
+            or _HAPROXY_SSL_MIN_VER_RE.match(line)
+            or (_CADDY_PROTOCOLS_RE.match(line) and _LEGACY_TLS_TOKEN_RE.search(line))
+            or (_ERLANG_TLS_VERSIONS_RE.search(line) and _LEGACY_TLS_TOKEN_RE.search(line))
+        ):
+            findings += 1
+
+    if findings > 0:
+        return CheckOutcome(
+            status="fail",
+            findings=findings,
+            summary=(
+                f"Found {findings} TLS directive allowing legacy TLS <= 1.2 downgrade off "
+                "TLS 1.3 hybrid PQ key exchange."
+            ),
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary="TLS configuration enforces TLS 1.3 minimum with no legacy TLS <= 1.2 downgrade.",
+    )
+
+
+def apply_tls_minimum_v13_config(config_text: str) -> tuple[str, bool, str]:
+    """Rewrite legacy TLS protocol directives to enforce TLS 1.3 only."""
+    before = check_tls_minimum_v13_config(config_text)
+    if before.status == "pass":
+        return config_text, False, "TLSv1.3"
+
+    trailing_newline = config_text.endswith("\n")
+    lines = config_text.splitlines()
+    changed = False
+    new_lines: list[str] = []
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("//"):
+            new_lines.append(line)
+            continue
+
+        nginx_m = _NGINX_SSL_PROTOCOLS_RE.match(line)
+        if nginx_m and _LEGACY_TLS_TOKEN_RE.search(line):
+            new_lines.append(f"{nginx_m.group(1)}TLSv1.3{nginx_m.group(3)}")
+            changed = True
+            continue
+
+        haproxy_m = _HAPROXY_SSL_MIN_VER_RE.match(line)
+        if haproxy_m:
+            new_lines.append(f"{haproxy_m.group(1)}TLSv1.3{haproxy_m.group(3)}")
+            changed = True
+            continue
+
+        caddy_m = _CADDY_PROTOCOLS_RE.match(line)
+        if caddy_m and _LEGACY_TLS_TOKEN_RE.search(line):
+            new_lines.append(f"{caddy_m.group(1)}tls1.3{caddy_m.group(3)}")
+            changed = True
+            continue
+
+        if _ERLANG_TLS_VERSIONS_RE.search(line) and _LEGACY_TLS_TOKEN_RE.search(line):
+            updated = _ERLANG_TLS_VERSIONS_RE.sub(r'\1:"tlsv1.3"\3', line)
+            new_lines.append(updated)
+            changed = True
+            continue
+
+        new_lines.append(line)
+
+    updated_text = "\n".join(new_lines) + ("\n" if trailing_newline else "")
+    return updated_text, changed, "TLSv1.3"
+
+
+# ---------------------------------------------------------------------------
+# Recipe 5: cbom-p0-broken-primitives (audit & commit-diff verification)
+# ---------------------------------------------------------------------------
+
+
+def check_cbom_p0_broken_primitives(source_text: str) -> CheckOutcome:
+    """Scan source text for P0 broken crypto primitives (MD5/SHA-1/RC4/AES-ECB/3DES/RSA-1024)."""
+    lines = source_text.splitlines()
+    matched_classes: list[str] = []
+    findings = 0
+
+    for line in lines:
+        stripped = line.strip()
+        if (
+            not stripped
+            or stripped.startswith("#")
+            or stripped.startswith("//")
+            or stripped.startswith("/*")
+            or stripped.startswith("*")
+        ):
+            continue
+        if _ALLOW_LEGACY_CRYPTO_RE.search(line):
+            continue
+        for label, pattern in _P0_BROKEN_PATTERNS:
+            if pattern.search(line):
+                findings += 1
+                if label not in matched_classes:
+                    matched_classes.append(label)
+
+    if findings > 0:
+        joined = ", ".join(matched_classes)
+        return CheckOutcome(
+            status="fail",
+            findings=findings,
+            summary=f"Found {findings} P0 broken cryptographic call(s): {joined}.",
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary=(
+            "No P0 broken cryptographic primitives (MD5/SHA-1/RC4/AES-ECB/3DES/RSA-1024) found."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Generic recipe dispatch
+# ---------------------------------------------------------------------------
+
+
+def check_recipe_text(recipe_id: str, text: str) -> CheckOutcome:
+    """Run the named defense recipe check over file text."""
+    if recipe_id == "container-nonroot-runtime":
+        return check_container_nonroot_runtime(text)
+    if recipe_id == "dockerfile-openssl35-pqc-runtime":
+        return check_dockerfile_openssl35_pqc_runtime(text)
+    if recipe_id == "rustls-pq-kex-preference":
+        return check_rustls_pq_kex_preference(text)
+    if recipe_id == "tls-minimum-v13-config":
+        return check_tls_minimum_v13_config(text)
+    if recipe_id == "cbom-p0-broken-primitives":
+        return check_cbom_p0_broken_primitives(text)
+    raise ValueError(f"Unknown defense recipe: {recipe_id}")
+
+
+def apply_recipe_text(recipe_id: str, text: str) -> tuple[str, bool, str]:
+    """Apply the named deterministic repair over file text."""
+    if recipe_id == "container-nonroot-runtime":
+        return apply_container_nonroot_runtime(text)
+    if recipe_id == "dockerfile-openssl35-pqc-runtime":
+        return apply_dockerfile_openssl35_pqc_runtime(text)
+    if recipe_id == "rustls-pq-kex-preference":
+        return apply_rustls_pq_kex_preference(text)
+    if recipe_id == "tls-minimum-v13-config":
+        return apply_tls_minimum_v13_config(text)
+    if recipe_id in RECIPES:
+        raise ValueError(f"Recipe '{recipe_id}' is audit-only and does not support --apply.")
+    raise ValueError(f"Unknown defense recipe: {recipe_id}")
+
+
 def run_recipe_check(recipe_id: str, file_path: Path) -> CheckOutcome:
     """Run the named defense recipe check on `file_path`."""
     if recipe_id not in RECIPES:
         raise ValueError(f"Unknown defense recipe: {recipe_id}")
     text = file_path.read_text(encoding="utf-8")
-    if recipe_id == "container-nonroot-runtime":
-        return check_container_nonroot_runtime(text)
-    raise ValueError(f"Unsupported recipe: {recipe_id}")
+    return check_recipe_text(recipe_id, text)
 
 
 def run_recipe_apply(recipe_id: str, file_path: Path) -> tuple[CheckOutcome, CheckOutcome, bool]:
@@ -220,11 +724,9 @@ def run_recipe_apply(recipe_id: str, file_path: Path) -> tuple[CheckOutcome, Che
     if recipe_id not in RECIPES:
         raise ValueError(f"Unknown defense recipe: {recipe_id}")
     original = file_path.read_text(encoding="utf-8")
-    if recipe_id == "container-nonroot-runtime":
-        before = check_container_nonroot_runtime(original)
-        updated, changed, _user = apply_container_nonroot_runtime(original)
-        if changed:
-            file_path.write_text(updated, encoding="utf-8")
-        after = check_container_nonroot_runtime(updated)
-        return before, after, changed
-    raise ValueError(f"Unsupported recipe: {recipe_id}")
+    before = check_recipe_text(recipe_id, original)
+    updated, changed, _detail = apply_recipe_text(recipe_id, original)
+    if changed:
+        file_path.write_text(updated, encoding="utf-8")
+    after = check_recipe_text(recipe_id, updated)
+    return before, after, changed

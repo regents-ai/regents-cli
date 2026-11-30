@@ -21,7 +21,7 @@ from rich.table import Table
 from regents_cli import next_steps, output
 from regents_cli.defend.recipes import (
     RECIPES,
-    apply_container_nonroot_runtime,
+    apply_recipe_text,
     run_recipe_apply,
     run_recipe_check,
 )
@@ -62,7 +62,12 @@ def _detect_repo_slug(repo: Path) -> str | None:
     return match.group(1) if match else None
 
 
-def _resolve_target_file(target_dir: Path, rel_file: str | None) -> tuple[Path, str]:
+def _resolve_target_file(
+    target_dir: Path,
+    rel_file: str | None,
+    *,
+    default_file: str | None = "Dockerfile",
+) -> tuple[Path, str]:
     if rel_file is not None:
         clean = rel_file.strip().lstrip("/")
         candidate = (target_dir / clean).resolve()
@@ -73,10 +78,14 @@ def _resolve_target_file(target_dir: Path, rel_file: str | None) -> tuple[Path, 
             raise CommandError("file_not_found", f"Target file not found: {clean}")
         return candidate, candidate.relative_to(root).as_posix()
 
-    default = (target_dir / "Dockerfile").resolve()
-    if default.is_file():
-        return default, "Dockerfile"
-    raise UsageError("Pass --file <repo-relative-path> when Dockerfile is not at target root.")
+    if default_file is not None:
+        default = (target_dir / default_file).resolve()
+        if default.is_file():
+            return default, default_file
+        raise UsageError(
+            f"Pass --file <repo-relative-path> when {default_file} is not at target root."
+        )
+    raise UsageError("Pass --file <repo-relative-path> for this defense recipe.")
 
 
 def _extract_pinned_commit(repo: Path, commit: str, dest: Path) -> None:
@@ -263,8 +272,8 @@ def defend_group() -> click.Group:
     @click.option(
         "--posture-note",
         type=str,
-        default="Implemented in source; image rebuild and live deploy still required to enforce.",
-        help="Bounded single-line note explaining rollout posture.",
+        default=None,
+        help="Bounded single-line note explaining rollout posture (defaults per recipe).",
     )
     @click.option(
         "--out",
@@ -282,21 +291,32 @@ def defend_group() -> click.Group:
         base_commit: str | None,
         repaired_commit: str | None,
         do_apply: bool,
-        posture_note: str,
+        posture_note: str | None,
         out_path: Path | None,
         as_json: bool,
     ) -> None:
-        file_path, clean_rel = _resolve_target_file(target_dir, rel_file)
+        spec = RECIPES[recipe_id]
+        file_path, clean_rel = _resolve_target_file(
+            target_dir, rel_file, default_file=spec.default_file
+        )
         resolved_slug = repo_slug or _detect_repo_slug(target_dir)
         if not resolved_slug:
             raise UsageError("Could not infer owner/repo from git origin; pass --repo-slug.")
         resolved_base = base_commit or _git_output(target_dir, "rev-parse", "HEAD")
         if not resolved_base:
             raise UsageError("Could not read git HEAD commit; pass --base-commit.")
+        resolved_note = posture_note or spec.default_posture_note
 
-        spec = RECIPES[recipe_id]
         if do_apply:
-            before, after, changed = run_recipe_apply(recipe_id, file_path)
+            if not spec.supports_apply:
+                raise UsageError(
+                    f"Recipe '{recipe_id}' is audit-only; patch the file and run again with "
+                    "--base-commit and --repaired-commit to record and verify the fix."
+                )
+            try:
+                before, after, changed = run_recipe_apply(recipe_id, file_path)
+            except ValueError as error:
+                raise CommandError("apply_unsupported", str(error)) from error
             implemented = after.status == "pass"
         else:
             before = run_recipe_check(recipe_id, file_path)
@@ -337,7 +357,7 @@ def defend_group() -> click.Group:
                 released=False,
                 active=False,
                 enforced=False,
-                note=posture_note,
+                note=resolved_note,
             )
             record = build_repair_record(recorded_check=recorded, posture=posture)
         except ValueError as error:
@@ -356,7 +376,7 @@ def defend_group() -> click.Group:
                     "Preview the scrubbed public repair record before any publication",
                 )
             )
-        if not do_apply and before.status == "fail":
+        if not do_apply and before.status == "fail" and spec.supports_apply:
             steps.append(
                 next_steps.run(
                     [
@@ -372,6 +392,13 @@ def defend_group() -> click.Group:
                         "--apply",
                     ],
                     "Apply the deterministic repair and verify the result",
+                )
+            )
+        elif not do_apply and before.status == "fail":
+            steps.append(
+                next_steps.done(
+                    "Audit findings detected; patch the target file, commit it, and re-run with "
+                    "--base-commit and --repaired-commit to emit a reproducible Repair Record."
                 )
             )
         else:
@@ -530,10 +557,18 @@ def defend_group() -> click.Group:
             base_outcome = run_recipe_check(chk.recipe_id, base_file)
             repaired_outcome = run_recipe_check(chk.recipe_id, repaired_file)
 
-            reapply_text, _changed, _user = apply_container_nonroot_runtime(
-                base_file.read_text(encoding="utf-8")
-            )
-            reapply_matches = reapply_text == repaired_file.read_text(encoding="utf-8")
+            spec = RECIPES.get(chk.recipe_id)
+            if spec is not None and spec.supports_apply:
+                try:
+                    reapply_text, _changed, _detail = apply_recipe_text(
+                        chk.recipe_id,
+                        base_file.read_text(encoding="utf-8"),
+                    )
+                    reapply_matches = reapply_text == repaired_file.read_text(encoding="utf-8")
+                except ValueError:
+                    reapply_matches = False
+            else:
+                reapply_matches = False
 
         matches_recorded = (
             base_outcome.status == chk.before_status

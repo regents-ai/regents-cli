@@ -1,5 +1,5 @@
 """Verify allowlisted Repair Record invariants, leakage rules, digest tamper detection,
-and clean-environment reproduction for `regents defend`.
+and clean-environment reproduction across all `regents defend` recipes.
 """
 
 from __future__ import annotations
@@ -13,8 +13,16 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from regents_cli.defend.recipes import (
+    RECIPES,
     apply_container_nonroot_runtime,
+    apply_dockerfile_openssl35_pqc_runtime,
+    apply_rustls_pq_kex_preference,
+    apply_tls_minimum_v13_config,
+    check_cbom_p0_broken_primitives,
     check_container_nonroot_runtime,
+    check_dockerfile_openssl35_pqc_runtime,
+    check_rustls_pq_kex_preference,
+    check_tls_minimum_v13_config,
 )
 from regents_cli.defend.record import (
     PostureState,
@@ -33,6 +41,20 @@ def _git(cwd: Path, *args: str) -> str:
         check=True,
     )
     return proc.stdout.strip()
+
+
+def _init_temp_repo(root: Path, name: str, rel_file: str, content: str) -> tuple[Path, str]:
+    repo = root / name
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "verify@regents.invalid")
+    _git(repo, "config", "user.name", "Verifier")
+    target = repo / rel_file
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    _git(repo, "add", rel_file)
+    _git(repo, "commit", "-q", "-m", "initial")
+    return repo, _git(repo, "rev-parse", "HEAD")
 
 
 def test_allowlist_and_leakage_rules() -> None:
@@ -99,8 +121,97 @@ def test_allowlist_and_leakage_rules() -> None:
         assert hits, f"Expected leakage rule hit for class {label}"
 
 
-def test_dockerfile_recipe_and_clean_reproduction() -> None:
-    docker_before = (
+def _run_apply_reproduce_cycle(
+    root: Path,
+    *,
+    repo_name: str,
+    recipe_id: str,
+    rel_file: str,
+    before_text: str,
+) -> dict[str, object]:
+    from regents_cli.app import main as cli_main
+
+    repo, base_sha = _init_temp_repo(root, repo_name, rel_file, before_text)
+    assert (
+        cli_main(
+            [
+                "defend",
+                "run",
+                "--target",
+                str(repo),
+                "--recipe",
+                recipe_id,
+                "--file",
+                rel_file,
+                "--repo-slug",
+                f"regents-ai/{repo_name}",
+                "--apply",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    _git(repo, "add", rel_file)
+    _git(repo, "commit", "-q", "-m", f"apply {recipe_id}")
+    repaired_sha = _git(repo, "rev-parse", "HEAD")
+
+    record_file = root / f"{repo_name}-record.json"
+    repro_file = root / f"{repo_name}-repro.json"
+    assert (
+        cli_main(
+            [
+                "defend",
+                "run",
+                "--target",
+                str(repo),
+                "--recipe",
+                recipe_id,
+                "--file",
+                rel_file,
+                "--repo-slug",
+                f"regents-ai/{repo_name}",
+                "--base-commit",
+                base_sha,
+                "--repaired-commit",
+                repaired_sha,
+                "--out",
+                str(record_file),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert cli_main(["defend", "preview", str(record_file), "--json"]) == 0
+    assert (
+        cli_main(
+            [
+                "defend",
+                "reproduce",
+                str(record_file),
+                "--repo",
+                str(repo),
+                "--reproduced-by",
+                "clean-env-check",
+                "--out",
+                str(repro_file),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    final_data: dict[str, object] = json.loads(repro_file.read_text(encoding="utf-8"))
+    repro = final_data["reproduction"]
+    assert isinstance(repro, dict)
+    assert repro["matches_recorded_check"] is True
+    assert repro["reapply_matches_repaired"] is True
+    return final_data
+
+
+def test_all_defense_recipes_and_clean_reproduction() -> None:
+    assert len(RECIPES) == 5
+
+    # 1. container-nonroot-runtime
+    docker_nonroot_before = (
         "FROM node:24.22.1-slim AS build\n"
         "RUN npm ci\n"
         "\n"
@@ -110,120 +221,199 @@ def test_dockerfile_recipe_and_clean_reproduction() -> None:
         "EXPOSE 3000\n"
         'CMD ["node", "dist/index.mjs"]\n'
     )
-    chk_before = check_container_nonroot_runtime(docker_before)
+    chk_before = check_container_nonroot_runtime(docker_nonroot_before)
     assert chk_before.status == "fail" and chk_before.findings == 1
     assert chk_before.recommended_user == "node"
+    repaired, changed, user = apply_container_nonroot_runtime(docker_nonroot_before)
+    assert changed and user == "node" and "USER node\nEXPOSE 3000" in repaired
+    assert check_container_nonroot_runtime(repaired).status == "pass"
 
-    repaired, changed, user = apply_container_nonroot_runtime(docker_before)
-    assert changed and user == "node"
-    assert "USER node\nEXPOSE 3000" in repaired
-    chk_after = check_container_nonroot_runtime(repaired)
-    assert chk_after.status == "pass" and chk_after.findings == 0
-
-    # Annotated allow-root Dockerfile passes without modification.
-    annotated = (
+    annotated_root = (
         "FROM python:3.12-slim\n"
         "# defend:allow-root: drops privileges internally\n"
         "USER root\n"
         'CMD ["python3"]\n'
     )
-    assert check_container_nonroot_runtime(annotated).status == "pass"
+    assert check_container_nonroot_runtime(annotated_root).status == "pass"
 
-    # End-to-end CLI flow (run -> preview -> reproduce) on an isolated git repo in /tmp.
+    # 2. dockerfile-openssl35-pqc-runtime
+    docker_bookworm = (
+        "FROM hexpm/elixir:1.19.4-erlang-29.1.2-debian-bookworm-20260406-slim AS build\n"
+        "RUN mix release\n"
+        "\n"
+        "FROM debian:bookworm-slim AS runtime\n"
+        "RUN apt-get update && apt-get install -y openssl ca-certificates\n"
+        "USER nobody\n"
+        'CMD ["/app/bin/server", "start"]\n'
+    )
+    assert check_dockerfile_openssl35_pqc_runtime(docker_bookworm).status == "fail"
+    trixie_fixed, trixie_changed, _ = apply_dockerfile_openssl35_pqc_runtime(docker_bookworm)
+    assert trixie_changed and "FROM debian:trixie-slim AS runtime" in trixie_fixed
+    assert check_dockerfile_openssl35_pqc_runtime(trixie_fixed).status == "pass"
+
+    # 3. rustls-pq-kex-preference
+    cargo_ring = (
+        "[package]\n"
+        'name = "gateway-client"\n'
+        'version = "0.1.0"\n'
+        "\n"
+        "[dependencies]\n"
+        'rustls = { version = "0.23.46", default-features = false, '
+        'features = ["ring", "std", "tls12"] }\n'
+    )
+    assert check_rustls_pq_kex_preference(cargo_ring).status == "fail"
+    cargo_aws, aws_changed, _ = apply_rustls_pq_kex_preference(cargo_ring)
+    assert aws_changed and '"aws-lc-rs"' in cargo_aws and '"ring"' not in cargo_aws
+    assert check_rustls_pq_kex_preference(cargo_aws).status == "pass"
+
+    # 4. tls-minimum-v13-config (nginx + Elixir :ssl)
+    nginx_tls12 = "server {\n    listen 443 ssl;\n    ssl_protocols TLSv1.2 TLSv1.3;\n}\n"
+    assert check_tls_minimum_v13_config(nginx_tls12).status == "fail"
+    nginx_tls13, tls_changed, _ = apply_tls_minimum_v13_config(nginx_tls12)
+    assert tls_changed and "ssl_protocols TLSv1.3;" in nginx_tls13
+    assert check_tls_minimum_v13_config(nginx_tls13).status == "pass"
+
+    elixir_tls12 = 'ssl_opts = [versions: [:"tlsv1.3", :"tlsv1.2"], verify: :verify_peer]\n'
+    assert check_tls_minimum_v13_config(elixir_tls12).status == "fail"
+    elixir_tls13, ex_changed, _ = apply_tls_minimum_v13_config(elixir_tls12)
+    assert ex_changed and 'versions: [:"tlsv1.3"]' in elixir_tls13
+    assert check_tls_minimum_v13_config(elixir_tls13).status == "pass"
+
+    # 5. cbom-p0-broken-primitives (audit-only + comment decoy clean)
+    py_broken = (
+        "import hashlib\n"
+        "# hashlib.md5(b'commented-out decoy')\n"
+        "def digest_token(data: bytes) -> str:\n"
+        "    return hashlib.sha1(data).hexdigest()\n"
+    )
+    py_fixed = (
+        "import hashlib\n"
+        "# hashlib.md5(b'commented-out decoy')\n"
+        "def digest_token(data: bytes) -> str:\n"
+        "    return hashlib.sha256(data).hexdigest()\n"
+    )
+    chk_p0_fail = check_cbom_p0_broken_primitives(py_broken)
+    assert chk_p0_fail.status == "fail" and chk_p0_fail.findings == 1
+    assert "SHA-1" in chk_p0_fail.summary and "MD5" not in chk_p0_fail.summary
+    assert check_cbom_p0_broken_primitives(py_fixed).status == "pass"
+
+    # End-to-end CLI clean-environment reproduction across ALL 5 recipes.
     from regents_cli.app import main as cli_main
 
     with tempfile.TemporaryDirectory(prefix="regents-defend-e2e-") as tmp:
         root = Path(tmp)
-        repo = root / "sample-repo"
-        repo.mkdir()
-        _git(repo, "init", "-q")
-        _git(repo, "config", "user.email", "verify@regents.invalid")
-        _git(repo, "config", "user.name", "Verifier")
-        df = repo / "hub/Dockerfile"
-        df.parent.mkdir(parents=True)
-        df.write_text(docker_before, encoding="utf-8")
-        _git(repo, "add", "hub/Dockerfile")
-        _git(repo, "commit", "-q", "-m", "initial")
-        base_sha = _git(repo, "rev-parse", "HEAD")
+        assert cli_main(["defend", "recipes", "--json"]) == 0
 
+        _run_apply_reproduce_cycle(
+            root,
+            repo_name="sample-nonroot",
+            recipe_id="container-nonroot-runtime",
+            rel_file="hub/Dockerfile",
+            before_text=docker_nonroot_before,
+        )
+        _run_apply_reproduce_cycle(
+            root,
+            repo_name="sample-trixie",
+            recipe_id="dockerfile-openssl35-pqc-runtime",
+            rel_file="Dockerfile",
+            before_text=docker_bookworm,
+        )
+        _run_apply_reproduce_cycle(
+            root,
+            repo_name="sample-rustls",
+            recipe_id="rustls-pq-kex-preference",
+            rel_file="Cargo.toml",
+            before_text=cargo_ring,
+        )
+        _run_apply_reproduce_cycle(
+            root,
+            repo_name="sample-tls13",
+            recipe_id="tls-minimum-v13-config",
+            rel_file="nginx.conf",
+            before_text=nginx_tls12,
+        )
+
+        # Audit-only recipe: refuses --apply, succeeds on manual patch + clean reproduction.
+        cbom_repo, cbom_base = _init_temp_repo(root, "sample-cbom", "auth/hash.py", py_broken)
         assert (
             cli_main(
                 [
                     "defend",
                     "run",
                     "--target",
-                    str(repo),
+                    str(cbom_repo),
                     "--recipe",
-                    "container-nonroot-runtime",
+                    "cbom-p0-broken-primitives",
                     "--file",
-                    "hub/Dockerfile",
+                    "auth/hash.py",
                     "--repo-slug",
-                    "regents-ai/sample-repo",
+                    "regents-ai/sample-cbom",
                     "--apply",
                     "--json",
                 ]
             )
-            == 0
+            != 0
         )
-        _git(repo, "add", "hub/Dockerfile")
-        _git(repo, "commit", "-q", "-m", "fix nonroot runtime")
-        repaired_sha = _git(repo, "rev-parse", "HEAD")
+        (cbom_repo / "auth/hash.py").write_text(py_fixed, encoding="utf-8")
+        _git(cbom_repo, "add", "auth/hash.py")
+        _git(cbom_repo, "commit", "-q", "-m", "replace sha1 with sha256")
+        cbom_repaired = _git(cbom_repo, "rev-parse", "HEAD")
 
-        record_file = root / "record.json"
-        repro_file = root / "record-reproduced.json"
+        cbom_record = root / "cbom-record.json"
+        cbom_repro = root / "cbom-repro.json"
         assert (
             cli_main(
                 [
                     "defend",
                     "run",
                     "--target",
-                    str(repo),
+                    str(cbom_repo),
                     "--recipe",
-                    "container-nonroot-runtime",
+                    "cbom-p0-broken-primitives",
                     "--file",
-                    "hub/Dockerfile",
+                    "auth/hash.py",
                     "--repo-slug",
-                    "regents-ai/sample-repo",
+                    "regents-ai/sample-cbom",
                     "--base-commit",
-                    base_sha,
+                    cbom_base,
                     "--repaired-commit",
-                    repaired_sha,
+                    cbom_repaired,
                     "--out",
-                    str(record_file),
+                    str(cbom_record),
                     "--json",
                 ]
             )
             == 0
         )
-        assert cli_main(["defend", "preview", str(record_file), "--json"]) == 0
+        assert cli_main(["defend", "preview", str(cbom_record), "--json"]) == 0
         assert (
             cli_main(
                 [
                     "defend",
                     "reproduce",
-                    str(record_file),
+                    str(cbom_record),
                     "--repo",
-                    str(repo),
+                    str(cbom_repo),
                     "--reproduced-by",
                     "clean-env-check",
                     "--out",
-                    str(repro_file),
+                    str(cbom_repro),
                     "--json",
                 ]
             )
             == 0
         )
-        final_data = json.loads(repro_file.read_text(encoding="utf-8"))
-        assert final_data["reproduction"]["matches_recorded_check"] is True
-        assert final_data["reproduction"]["reapply_matches_repaired"] is True
+        cbom_data = json.loads(cbom_repro.read_text(encoding="utf-8"))
+        assert cbom_data["reproduction"]["matches_recorded_check"] is True
+        assert cbom_data["reproduction"]["reapply_matches_repaired"] is False
 
 
 def main() -> int:
     test_allowlist_and_leakage_rules()
-    test_dockerfile_recipe_and_clean_reproduction()
+    test_all_defense_recipes_and_clean_reproduction()
     print(
-        "defend invariants: 14 leakage classes, allowlist, digest tamper, "
-        "and clean reproduction PASS"
+        "defend invariants: 5 recipes (4 deterministic apply + 1 P0 crypto audit), "
+        "14 leakage classes, allowlist, digest tamper, and clean reproduction PASS"
     )
     return 0
 
