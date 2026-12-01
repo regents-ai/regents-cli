@@ -379,9 +379,12 @@ def pinned_contracts(site: str) -> Iterable[tuple[str, dict[str, Any]]]:
     for name, document in documents:
         yield name, document
 
+    base_components: dict[str, dict[str, Any]] = {}
+    for _, document in documents:
+        for kind, entries in (document.get("components") or {}).items():
+            base_components.setdefault(kind, {}).update(entries)
+
     for name, fragment in fragments:
-        [(_, base)] = documents
-        base_components = base.get("components", {})
         added = fragment.get("components", {})
         components = {
             kind: {**base_components.get(kind, {}), **added.get(kind, {})}
