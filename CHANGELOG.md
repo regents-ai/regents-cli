@@ -3,6 +3,11 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## 1.16.0 — 2026-12-01
+
+- **Full Autolaunch Trade, Stocks & AiFi CLI/WebMCP/MCP parity.** Synced Autolaunch's expanded command catalog, OpenAPI contracts (`trade.openapiv3.yaml`, `discovery.openapiv3.yaml`, `earn.openapiv3.yaml`), and `trade_tools.json` manifest — exposing `regents autolaunch trade assets|quote|prepare|spreads`, `stocks list|show`, `opportunities`, `automations list`, and `strategies plan` with strict 3-way CLI / WebMCP / Hosted `/mcp` parity (45 WebMCP / 46 CLI / 45 Hosted `/mcp`, 0 gaps) plus the live public SSE market stream (`GET /api/v1/autolaunch/stream`) and 16 dual-listed Base↔Robinhood stock pairs.
+- **Synced all five unified `regents.sh` platform contracts (`autolaunch`, `keyfleet`, `patchbay`, `protocol`, `techtree`) to `regents-ai/regents` `f370a797` and `ash-template` to `e85e1480`** with updated live smoke coverage in `scripts/check_live.py`.
+
 ## 1.15.0 — 2026-11-30
 
 - **`regents techtree formal sign <draft.json>`** signs browser-exported or factory-emitted Post-Math reports and bundled drafts locally into verified `techtree.post-math.proof.v1alpha1` bundles ready for `regents techtree formal submit --file`. Defaults to hybrid `Ed25519` + FIPS 204 `ML-DSA-65` (`--algorithm hybrid|mldsa65|ed25519`) with persistent `0o600` owner-only local keys in `--key-dir`, strict RFC 8785 digest verification, anti-smuggling checks, and fail-closed `verify_post_math` before writing.

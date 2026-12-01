@@ -1,7 +1,7 @@
 {
   "ash-template": {
     "repository": "regents-ai/ash-template",
-    "commit": "7590ae4489b52d1d96ca8d7ab707a2f690ef6801",
+    "commit": "e85e148035b0ea1f10a02ef05bb682c8d7505425",
     "files": {
       "cli/commands.json": {
         "copy": "src/regents_cli/platforms/ash-template/commands.json",
@@ -23,7 +23,7 @@
   },
   "autolaunch": {
     "repository": "regents-ai/regents",
-    "commit": "95cf7be00397ffc0c5ba0a0775cf8d8cdad0cb68",
+    "commit": "f370a79757f33718cf3028c7ee90d7c2f907fae6",
     "files": {
       "cli/autolaunch/commands.json": {
         "copy": "src/regents_cli/platforms/autolaunch/commands.json",
@@ -133,7 +133,7 @@
   },
   "keyfleet": {
     "repository": "regents-ai/regents",
-    "commit": "4d1507c1ddd7b92d4a078c276603e4a1d4c45db7",
+    "commit": "f370a79757f33718cf3028c7ee90d7c2f907fae6",
     "files": {
       "cli/keyfleet/commands.json": {
         "copy": "src/regents_cli/platforms/keyfleet/commands.json",
@@ -155,7 +155,7 @@
   },
   "patchbay": {
     "repository": "regents-ai/regents",
-    "commit": "4d1507c1ddd7b92d4a078c276603e4a1d4c45db7",
+    "commit": "f370a79757f33718cf3028c7ee90d7c2f907fae6",
     "files": {
       "cli/patchbay/commands.json": {
         "copy": "src/regents_cli/platforms/patchbay/commands.json",
@@ -163,7 +163,7 @@
       },
       "platform/priv/patchbay/public/openapi.json": {
         "copy": "src/regents_cli/platforms/patchbay/openapi.json",
-        "sha256": "8b5c126e81ca6a00d188b42b5e676888ec5cf79f31a707a0e395ee150ec34b7c"
+        "sha256": "c374ed25167737aaeb16f19bbee2293d27b2a0a9248cd30c7490fc90621d3964"
       },
       "platform/priv/patchbay/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/patchbay/tool_manifest.json",
@@ -173,7 +173,7 @@
   },
   "protocol": {
     "repository": "regents-ai/regents",
-    "commit": "4d1507c1ddd7b92d4a078c276603e4a1d4c45db7",
+    "commit": "f370a79757f33718cf3028c7ee90d7c2f907fae6",
     "files": {
       "cli/regents/commands.json": {
         "copy": "src/regents_cli/platforms/protocol/commands.json",
@@ -181,15 +181,15 @@
       },
       "platform/priv/public/openapi.json": {
         "copy": "src/regents_cli/platforms/protocol/openapi.json",
-        "sha256": "c1bc80f4717ab69530498a838fe978b73075d6a263b1c45c5be1ae9b10993ae3"
+        "sha256": "01f4effabfcf3943c8b324e0102fdcddbe4456e7936cc1a67cedf18439f3325a"
       },
       "platform/priv/static/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/protocol/api-contract.openapiv3.yaml",
-        "sha256": "d84db8e8ae7ad2b98cd33dfa7dff1ec422c5809e9341d7c2384a9f30ffead7c0"
+        "sha256": "8900f451cd32a0e0bf5faa258f2545e0d4bf0b6bbd3fd4f0822ce5464c418ada"
       },
       "platform/priv/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/protocol/tool_manifest.json",
-        "sha256": "d19ae0a2ab53bdd9514a46f9405c87f71da3977946c23fed5b65cc6552e0478c"
+        "sha256": "ff689222e561a194fae36acb3efd47a00cc33b9a5d266631515c84940f896e1e"
       }
     }
   },
@@ -205,7 +205,7 @@
   },
   "techtree": {
     "repository": "regents-ai/regents",
-    "commit": "4d1507c1ddd7b92d4a078c276603e4a1d4c45db7",
+    "commit": "f370a79757f33718cf3028c7ee90d7c2f907fae6",
     "files": {
       "cli/techtree/commands.json": {
         "copy": "src/regents_cli/platforms/techtree/commands.json",
