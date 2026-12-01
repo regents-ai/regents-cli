@@ -989,12 +989,10 @@
         },
         {
           "name": "amount",
-          "type": "integer",
+          "type": "string",
           "in": "body",
           "field": "amount",
-          "description": "The asset's smallest units. Leave it out only to withdraw everything.",
-          "minimum": 1,
-          "maximum": 9007199254740991
+          "description": "The asset's smallest units as base-10 digits (supports 6/8/18-decimal assets including WETH). Leave it out only to withdraw everything."
         },
         {
           "name": "everything",
@@ -1044,12 +1042,10 @@
         },
         {
           "name": "amount",
-          "type": "integer",
+          "type": "string",
           "in": "body",
           "field": "amount",
-          "description": "The asset's smallest units. Leave it out only to withdraw everything.",
-          "minimum": 1,
-          "maximum": 9007199254740991
+          "description": "The asset's smallest units as base-10 digits (supports 6/8/18-decimal assets including WETH). Leave it out only to withdraw everything."
         },
         {
           "name": "everything",
@@ -1455,6 +1451,394 @@
           "in": "body",
           "field": "signer",
           "description": "One of the person's wallets. Omit to use their sign-in wallet."
+        }
+      ]
+    },
+    {
+      "command": "trade assets",
+      "description": "List Base crypto and tokenized stocks and Robinhood Chain stocks and ETFs. Availability of a swap depends on a live quote.",
+      "operation_id": "autolaunch_trade_assets",
+      "webmcp": "autolaunch_trade_assets",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/trade/assets",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "chain",
+          "type": "string",
+          "in": "query",
+          "field": "chain",
+          "enum": [
+            "all",
+            "base",
+            "robinhood"
+          ],
+          "description": "Optional chain filter: all (default), base, or robinhood."
+        }
+      ]
+    },
+    {
+      "command": "trade quote",
+      "description": "Compare live swap quotes across Base DEXs (Uniswap V3, Aerodrome Slipstream, Aerodrome V2) or Robinhood Chain 24/7 stock routes (including 2-hop stock-to-stock rotations via USDG).",
+      "operation_id": "autolaunch_trade_quote",
+      "webmcp": "autolaunch_trade_quote",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/trade/quote",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "chain",
+          "type": "string",
+          "in": "query",
+          "field": "chain",
+          "required": true,
+          "enum": [
+            "base",
+            "robinhood"
+          ],
+          "description": "Target chain: base or robinhood."
+        },
+        {
+          "name": "sell",
+          "type": "string",
+          "in": "query",
+          "field": "sell",
+          "required": true,
+          "description": "Sell asset symbol or 0x address (for example USDC, WETH, USDG, AAPL, NVDA)."
+        },
+        {
+          "name": "buy",
+          "type": "string",
+          "in": "query",
+          "field": "buy",
+          "required": true,
+          "description": "Buy asset symbol or 0x address (for example WETH, cbBTC, NVDA, SPY, SGOV)."
+        },
+        {
+          "name": "amount",
+          "type": "string",
+          "in": "query",
+          "field": "amount",
+          "required": true,
+          "description": "Human decimal amount of the sell asset to swap."
+        },
+        {
+          "name": "slippage-bps",
+          "type": "integer",
+          "in": "query",
+          "field": "slippage_bps",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum slippage tolerance in basis points (1..1000, default 50)."
+        }
+      ]
+    },
+    {
+      "command": "trade prepare",
+      "description": "Quote the best live Base DEX or Robinhood 24/7 stock route and prepare unsigned ERC-8021 Builder Code wallet steps.",
+      "operation_id": "autolaunch_trade_prepare",
+      "webmcp": "autolaunch_trade_prepare",
+      "method": "POST",
+      "path": "/api/agent/v1/autolaunch/trade/steps",
+      "authority": "paired_agent",
+      "effect": "prepare",
+      "flags": [
+        {
+          "name": "chain",
+          "type": "string",
+          "in": "body",
+          "field": "chain",
+          "required": true,
+          "enum": [
+            "base",
+            "robinhood"
+          ],
+          "description": "Target chain: base or robinhood."
+        },
+        {
+          "name": "sell",
+          "type": "string",
+          "in": "body",
+          "field": "sell",
+          "required": true,
+          "description": "Sell asset symbol or 0x address (for example USDC, WETH, USDG, AAPL, NVDA)."
+        },
+        {
+          "name": "buy",
+          "type": "string",
+          "in": "body",
+          "field": "buy",
+          "required": true,
+          "description": "Buy asset symbol or 0x address (for example WETH, cbBTC, NVDA, SPY, SGOV)."
+        },
+        {
+          "name": "amount",
+          "type": "string",
+          "in": "body",
+          "field": "amount",
+          "required": true,
+          "description": "Human decimal amount of the sell asset to swap."
+        },
+        {
+          "name": "slippage-bps",
+          "type": "integer",
+          "in": "body",
+          "field": "slippage_bps",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum slippage tolerance in basis points (1..1000, default 50)."
+        },
+        {
+          "name": "signer",
+          "type": "address",
+          "in": "body",
+          "field": "signer",
+          "description": "One of the person's wallets. Omit to use their sign-in wallet."
+        }
+      ]
+    },
+    {
+      "command": "stocks list",
+      "description": "Search the Base and Robinhood stock directory by name, chain or launch availability. Records include token and feed addresses, pool evidence, trade and covered-call availability, cross-chain siblings and action links.",
+      "operation_id": "autolaunch_stocks",
+      "webmcp": "autolaunch_stocks",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/stocks",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "chain",
+          "type": "string",
+          "enum": [
+            "all",
+            "base",
+            "robinhood"
+          ],
+          "description": "Chain to search. Defaults to all.",
+          "in": "query",
+          "field": "chain"
+        },
+        {
+          "name": "availability",
+          "type": "string",
+          "enum": [
+            "all",
+            "available",
+            "soon",
+            "feed_required"
+          ],
+          "description": "Launch admission status. Stocks with a swap route can trade before launch admission.",
+          "in": "query",
+          "field": "availability"
+        },
+        {
+          "name": "q",
+          "type": "string",
+          "description": "Search by stock symbol or name.",
+          "in": "query",
+          "field": "q"
+        }
+      ]
+    },
+    {
+      "command": "stocks show <symbol>",
+      "description": "Look up a stock token by symbol for its chain, contract, pool evidence, sibling and supported actions.",
+      "operation_id": "autolaunch_stock",
+      "webmcp": "autolaunch_stock",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/stocks/{symbol}",
+      "authority": "public",
+      "effect": "read",
+      "arguments": [
+        {
+          "name": "symbol",
+          "type": "string",
+          "description": "Stock token symbol, such as NVDAc on Base or NVDA on Robinhood Chain.",
+          "in": "path",
+          "field": "symbol"
+        }
+      ]
+    },
+    {
+      "command": "opportunities",
+      "description": "Find entry points for Earn, stock trading, cross-chain stock pairs, covered calls, after-hours exposure and auctions. Follow the listed read commands for current availability and prices.",
+      "operation_id": "autolaunch_opportunities",
+      "webmcp": "autolaunch_opportunities",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/opportunities",
+      "authority": "public",
+      "effect": "read"
+    },
+    {
+      "command": "automations list",
+      "description": "Read UTC cron schedules, CLI commands, hosted MCP and WebMCP calls, and wallet safety checks for recurring market reviews.",
+      "operation_id": "autolaunch_automations",
+      "webmcp": "autolaunch_automations",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/automations",
+      "authority": "public",
+      "effect": "read",
+      "flags": []
+    },
+    {
+      "command": "trade spreads",
+      "description": "Compare equal-notional stock buys on Base and Robinhood. Positive basis points mean Base is more expensive. Partial quotes identify unavailable venues. Requote each leg before preparing it.",
+      "operation_id": "autolaunch_trade_spreads",
+      "webmcp": "autolaunch_trade_spreads",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/trade/spreads",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "symbols",
+          "field": "symbols",
+          "in": "query",
+          "type": "string",
+          "description": "Comma-separated shared tickers, such as AAPL,NVDA. Omit for all ten."
+        },
+        {
+          "name": "amount",
+          "field": "amount",
+          "in": "query",
+          "type": "string",
+          "description": "Positive decimal amount in units of the sell asset. For a spread scan this is the same USD notional on both venues (default 100)."
+        }
+      ]
+    },
+    {
+      "command": "strategies plan",
+      "description": "Build a conditional, non-custodial plan for yield, treasury parking, stock rotation or execution. Return the comparison, ordered tool calls and wallet safeguards.",
+      "operation_id": "autolaunch_strategy_plan",
+      "webmcp": "autolaunch_strategy_plan",
+      "method": "GET",
+      "path": "/api/v1/autolaunch/strategies/plan",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "goal",
+          "field": "goal",
+          "in": "query",
+          "type": "string",
+          "description": "Strategy to preview.",
+          "enum": [
+            "optimize_yield",
+            "idle_cash_to_tbill_sgov",
+            "stock_rotation",
+            "best_stock_execution"
+          ],
+          "required": true
+        },
+        {
+          "name": "amount",
+          "field": "amount",
+          "in": "query",
+          "type": "string",
+          "description": "Positive decimal amount in sell-asset units for rotation, or stablecoin units for other goals.",
+          "required": true
+        },
+        {
+          "name": "chain",
+          "field": "chain",
+          "in": "query",
+          "type": "string",
+          "description": "Stock rotation network (default robinhood).",
+          "enum": [
+            "base",
+            "robinhood"
+          ]
+        },
+        {
+          "name": "sell",
+          "field": "sell",
+          "in": "query",
+          "type": "string",
+          "description": "Stock to sell for a rotation."
+        },
+        {
+          "name": "buy",
+          "field": "buy",
+          "in": "query",
+          "type": "string",
+          "description": "Stock to receive for a rotation."
+        },
+        {
+          "name": "symbol",
+          "field": "symbol",
+          "in": "query",
+          "type": "string",
+          "description": "Shared equity ticker, for example NVDA."
+        },
+        {
+          "name": "slippage-bps",
+          "field": "slippage_bps",
+          "in": "query",
+          "type": "integer",
+          "description": "Maximum slippage for trade steps.",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        {
+          "name": "asset",
+          "field": "asset",
+          "in": "query",
+          "type": "string",
+          "description": "Deposit asset for yield comparisons.",
+          "enum": [
+            "USDC",
+            "USDG"
+          ]
+        },
+        {
+          "name": "preference",
+          "field": "preference",
+          "in": "query",
+          "type": "string",
+          "description": "Parking destination on Robinhood.",
+          "enum": [
+            "sgov",
+            "steakhouse"
+          ]
+        },
+        {
+          "name": "current-apy-bps",
+          "field": "current_apy_bps",
+          "in": "query",
+          "type": "integer",
+          "description": "Current position APY in basis points.",
+          "minimum": 0
+        },
+        {
+          "name": "gas-usd",
+          "field": "gas_usd",
+          "in": "query",
+          "type": "string",
+          "description": "Estimated total rebalance gas cost in USD as a decimal string."
+        },
+        {
+          "name": "vault-apys",
+          "field": "vault_apys",
+          "in": "query",
+          "type": "string",
+          "description": "JSON object mapping Earn product IDs to observed APY in basis points."
+        },
+        {
+          "name": "current-product",
+          "field": "current_product",
+          "in": "query",
+          "type": "string",
+          "description": "Current Earn product ID for an invested balance. Withdrawals and deposits require fresh quotes and confirmed funds in the same asset on the same chain."
+        },
+        {
+          "name": "execution-quotes",
+          "field": "execution_quotes",
+          "in": "query",
+          "type": "string",
+          "description": "Optional JSON observation for best_stock_execution. Use Unix seconds for as_of and each timestamp. Each funded venue gives its symbol, matching amount, minimum shares and gas in USD as decimal strings. Example: {\"as_of\":1700000000,\"base\":{\"symbol\":\"NVDAc\",\"amount\":\"100\",\"min_shares\":\"0.4\",\"gas_usd\":\"0.02\",\"timestamp\":1699999990,\"funded\":true}}."
         }
       ]
     }

@@ -23,15 +23,15 @@
   },
   "autolaunch": {
     "repository": "regents-ai/regents",
-    "commit": "4d1507c1ddd7b92d4a078c276603e4a1d4c45db7",
+    "commit": "df35167842bac4086d2bb204e99f27e1ef81dd1a",
     "files": {
       "cli/autolaunch/commands.json": {
         "copy": "src/regents_cli/platforms/autolaunch/commands.json",
-        "sha256": "7a8e771322aaa9d8776bfe250d31d7e127d119329b2230881b6401ed2eae391d"
+        "sha256": "b8de87029d64745b4fca01d35a38cf893ad805efc139f7a9abf483b360639096"
       },
       "platform/priv/autolaunch/contracts/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/api-contract.openapiv3.yaml",
-        "sha256": "639c89fad98ae48b6837104525506afea8e6279de95658475d1e825c77821023"
+        "sha256": "84de32aadc7e3c0bab4d5930dac00d6a6d5ad0829487e1f057332e44c9e64be9"
       },
       "platform/priv/autolaunch/contracts/agent-bids.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/agent-bids.openapiv3.yaml",
@@ -65,17 +65,25 @@
         "copy": "src/regents_cli/platforms/autolaunch/covered-calls.openapiv3.yaml",
         "sha256": "57b6af05028c34ce63030a17ced93113d99edb7d6b57027c3931a8eb4fd725e2"
       },
+      "platform/priv/autolaunch/contracts/discovery.openapiv3.yaml": {
+        "copy": "src/regents_cli/platforms/autolaunch/discovery.openapiv3.yaml",
+        "sha256": "f8c61d8c93980bfe197f8de6485e0d635542e857dc01f3c4a802684f3cff821e"
+      },
       "platform/priv/autolaunch/contracts/earn.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/earn.openapiv3.yaml",
-        "sha256": "642a2612bd12a4a561dd94d08570f51e39384080c63bb3862db9fd3502707b16"
+        "sha256": "9bb7c77ca09dc0c78b90ff0bc022f57acbcd68614607d833ba0099181666a442"
       },
       "platform/priv/autolaunch/contracts/exposure.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/exposure.openapiv3.yaml",
         "sha256": "6f19e9034aca039c04bb84c87e09ce20f7d7f0db139353662c3fc738fa7ef1e8"
       },
+      "platform/priv/autolaunch/contracts/trade.openapiv3.yaml": {
+        "copy": "src/regents_cli/platforms/autolaunch/trade.openapiv3.yaml",
+        "sha256": "3b53fad697265ce5d7871f53f08967c6bf3711c222b536e541908d2211b55929"
+      },
       "platform/priv/autolaunch/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/autolaunch/tool_manifest.json",
-        "sha256": "8de00f5914017fe925af188cf280fd95d874b35b9d410bb0d2f45b35398e953f"
+        "sha256": "37e48b226a5f03493b3d3405b7fa13a86d355706608ad06d6fc6494402421c4c"
       },
       "platform/priv/autolaunch/agent_bids_tools.json": {
         "copy": "src/regents_cli/platforms/autolaunch/agent_bids_tools.json",
@@ -111,11 +119,15 @@
       },
       "platform/priv/autolaunch/earn_tools.json": {
         "copy": "src/regents_cli/platforms/autolaunch/earn_tools.json",
-        "sha256": "4685cf22195aa79df3ace98a07d6e8912977833be068e44b883a7222ef20430a"
+        "sha256": "e54b2236d2bb527d048174dfb27e3a6f829038dec2d208c4b2ddf22e5c30fb0e"
       },
       "platform/priv/autolaunch/exposure_tools.json": {
         "copy": "src/regents_cli/platforms/autolaunch/exposure_tools.json",
         "sha256": "f5458d37e5d223dc5e30227bd1fd420f48eac0890b9a34ed25adfd20925710c4"
+      },
+      "platform/priv/autolaunch/trade_tools.json": {
+        "copy": "src/regents_cli/platforms/autolaunch/trade_tools.json",
+        "sha256": "cffdcfd80177193eb071f0cac8ab173c07be33c1ee45ab8542a6c60b2dfacd58"
       }
     }
   },
