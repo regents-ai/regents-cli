@@ -393,11 +393,30 @@ def pinned_contracts(site: str) -> Iterable[tuple[str, dict[str, Any]]]:
         yield name, {**fragment, "components": components}
 
 
+def _normalize_nullable(node: Any) -> Any:
+    """Translate OpenAPI 3.0 `nullable: true` fields to Draft 2020-12 nullable schemas."""
+    if isinstance(node, list):
+        return [_normalize_nullable(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {k: _normalize_nullable(v) for k, v in node.items()}
+    if out.get("nullable") is True:
+        t = out.get("type")
+        if isinstance(t, str):
+            out["type"] = [t, "null"]
+        elif isinstance(t, list) and "null" not in t:
+            out["type"] = [*t, "null"]
+        enum = out.get("enum")
+        if isinstance(enum, list) and None not in enum:
+            out["enum"] = [*enum, None]
+    return out
+
+
 def answer_shapes(site: str) -> Shapes:
     """For each route, the JSON schema every pinned OpenAPI document gives each of its answers,
     with the document's own references."""
     shapes: Shapes = {}
-    contracts = list(pinned_contracts(site))
+    contracts = [(name, _normalize_nullable(doc)) for name, doc in pinned_contracts(site)]
     docs_by_name = dict(contracts)
     registry: Any = Registry()
     for name, document in contracts:
