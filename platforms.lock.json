@@ -23,11 +23,11 @@
   },
   "autolaunch": {
     "repository": "regents-ai/regents",
-    "commit": "df35167842bac4086d2bb204e99f27e1ef81dd1a",
+    "commit": "95cf7be00397ffc0c5ba0a0775cf8d8cdad0cb68",
     "files": {
       "cli/autolaunch/commands.json": {
         "copy": "src/regents_cli/platforms/autolaunch/commands.json",
-        "sha256": "b8de87029d64745b4fca01d35a38cf893ad805efc139f7a9abf483b360639096"
+        "sha256": "63b11c95560c98d6be6dba51823928f3b4d5fa32fc64e0db2c08149d246ca5f7"
       },
       "platform/priv/autolaunch/contracts/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/api-contract.openapiv3.yaml",
@@ -67,7 +67,7 @@
       },
       "platform/priv/autolaunch/contracts/discovery.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/discovery.openapiv3.yaml",
-        "sha256": "f8c61d8c93980bfe197f8de6485e0d635542e857dc01f3c4a802684f3cff821e"
+        "sha256": "6b23b4dcd7ad9df4bab0bd860a46dfe1f86b96ef7ca62f56a160a93fe0c4f410"
       },
       "platform/priv/autolaunch/contracts/earn.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/earn.openapiv3.yaml",
