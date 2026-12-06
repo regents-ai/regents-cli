@@ -541,7 +541,9 @@ ACCOUNT.add_command(
         callback=project_package,
         help="Download a delivered Techtree project package, verify its SHA-256 checksum before "
         "writing to disk, and inspect package metadata including forecast scores, signal "
-        "contracts, conformance results, and Prompt Alignment.",
+        "contracts, conformance results, and Prompt Alignment. Makes two sequential SIWA-signed "
+        "GET requests (metadata + binary gzip stream) using your configured key or SIWA_SIGNER "
+        "(hence no single-request --phase flag).",
         params=[
             click.Argument(["project_id"], metavar="ID"),
             click.Option(
