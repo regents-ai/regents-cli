@@ -26,7 +26,7 @@ from typing import Final
 
 from build_engine_bundle import ROOT, package_source_digest
 
-from regents_cli.techtree.fs import atomic_write_json
+from regents_techtree.fs import atomic_write_json
 
 DATASET: Final = "FineEnvs/HF_ML_Tasksmith"
 REVISION: Final = "3c63c8b059d734fe74f932101f44dd0b16e7ee26"

@@ -3,6 +3,16 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## 2.0.0 — 2026-12-06
+
+Hard cutover to a lean, zero-drift dynamic CLI backed directly by live `https://regents.sh` MCP and WebMCP discovery:
+
+- **Replaced ~339 static `commands.json` REST subcommands and 46 vendored JSON/YAML contracts with live MCP discovery (`regents tools` & `regents call`).** Every hosted tool across unified `/mcp` (`333` tools) and scoped endpoints (`docs`, `autolaunch`, `keyfleet`, `patchbay`, `patchbay-public`, `techtree`, `workspace`) is discovered and called live with zero static specs, supporting `-a key=val`, `--input`, stdin JSON, automatic AshAi `{"input": ...}` wrapping, server-card discovery when unsigned, and `--send` Base transaction execution.
+- **Scoped `regents mcp --scope <scope>` and live-manifest `regents browser`.** `regents mcp` now proxies `/mcp` or any product scope `/mcp/<scope>` (including unauthenticated public scopes like `docs`, `autolaunch`, `keyfleet`, `patchbay-public`). `regents browser` loads signed WebMCP tool manifests live from `/capabilities.json` and `/api/v1/<product>/capabilities` instead of stale bundled files.
+- **Streamlined ~13-command top-level surface:** `auth` (including SIWA v3 `pq-status` / `pq-enroll`), `pair` (now including `antigravity` harness), `whoami`, `doctor`, `tools`, `call`, `overview`, `brief`, `feed`, `tx send`, `mcp`, `browser`, and offline `defend`.
+- **Split local Techtree runner into optional `regents-techtree` plugin (`regents_cli.plugins` entry point).** Shrinks the base `regents-cli` wheel from ~27 MB to `< 500 KB` (zero `frontier-cs` benchmark testdata in the base install) while keeping all hosted Techtree tools directly accessible via `regents tools --scope techtree`. Pruned retired `techtree.sh` endpoints and unreferenced `model import-obliteratus` / `model check-server` commands from `regents-techtree`.
+- **Added automated `pytest` suite** covering CLI surface, dynamic MCP client/SSE parsing, scoped proxies, live WebMCP manifest loading, SIWA/PQ signing, and plugin loading.
+
 ## 1.16.0 — 2026-12-01
 
 - **Full Autolaunch Trade, Stocks & AiFi CLI/WebMCP/MCP parity.** Synced Autolaunch's expanded command catalog, OpenAPI contracts (`trade.openapiv3.yaml`, `discovery.openapiv3.yaml`, `earn.openapiv3.yaml`), and `trade_tools.json` manifest — exposing `regents autolaunch trade assets|quote|prepare|spreads`, `stocks list|show`, `opportunities`, `automations list`, and `strategies plan` with strict 3-way CLI / WebMCP / Hosted `/mcp` parity (45 WebMCP / 46 CLI / 45 Hosted `/mcp`, 0 gaps) plus the live public SSE market stream (`GET /api/v1/autolaunch/stream`) and 16 dual-listed Base↔Robinhood stock pairs.

@@ -20,17 +20,15 @@ from rich.text import Text
 
 from regents_cli import output, siwa
 from regents_cli.errors import CommandError
-from regents_cli.http import Request, base_address, send
+from regents_cli.http import Request, send
 from regents_cli.next_steps import Step, done, human, run
-from regents_cli.platforms import DEFAULT_TIMEOUT_MS, Platform
+from regents_cli.site import DEFAULT_TIMEOUT_MS, SITE, resolve_origin
 
 OVERVIEW_PATH: Final = "/api/agent/v1/account/overview"
 PRODUCTS: Final = ("all", "keyfleet", "autolaunch", "patchbay", "techtree")
 
 
-def overview_command(platforms: list[Platform]) -> click.Command:
-    protocol = next((p for p in platforms if p.name == "protocol"), platforms[0])
-
+def overview_command() -> click.Command:
     @click.command(
         "overview",
         help="Read your person's unified account overview across every Regents product: Keyfleet "
@@ -51,7 +49,7 @@ def overview_command(platforms: list[Platform]) -> click.Command:
     @click.option("--json", "as_json", is_flag=True, help="Print the answer as JSON.")
     @click.option(
         "--base-url",
-        help="The site's address; also PROTOCOL_BASE_URL or REGENTS_BASE_URL.",
+        help="The site's address; also REGENTS_BASE_URL.",
     )
     @click.option(
         "--timeout-ms",
@@ -61,14 +59,9 @@ def overview_command(platforms: list[Platform]) -> click.Command:
         help="How long to wait for the answer.",
     )
     def overview(product: str, as_json: bool, base_url: str | None, timeout_ms: int) -> None:
-        base = base_address(
-            base_url,
-            protocol.env_var,
-            protocol.base_url,
-            fallback_env_var=protocol.fallback_env_var,
-        )
-        siwa.signs_for(protocol.site, base, timeout_ms)
-        receipt = siwa.current(protocol.site, timeout_ms)
+        base = resolve_origin(base_url)
+        siwa.signs_for(SITE, base, timeout_ms)
+        receipt = siwa.current(SITE, timeout_ms)
         request = Request("GET", OVERVIEW_PATH)
         signed = replace(request, headers=siwa.sign(request, receipt, base))
         summary = send(base, signed, timeout_ms)
@@ -237,7 +230,7 @@ def _product_detail(name: str, data: dict[str, Any], *, verbose: bool) -> Render
             return Panel(
                 Text(
                     "No Keys held in any fleet yet. Browse fleets with "
-                    "`regents keyfleet fleets list`."
+                    "`regents call keyfleet_fleets_list --scope keyfleet`."
                 ),
                 title="Keyfleet · No Keys",
                 title_align="left",
@@ -293,7 +286,7 @@ def _product_detail(name: str, data: dict[str, Any], *, verbose: bool) -> Render
             lines.append(
                 Text(
                     "No Autolaunch bids, launches, or drafts yet. Browse live auctions with "
-                    "`regents autolaunch auctions list`."
+                    "`regents call autolaunch_auctions --scope autolaunch`."
                 )
             )
         return Panel(Group(*lines), title="Autolaunch · Portfolio", title_align="left")
@@ -332,7 +325,7 @@ def _product_detail(name: str, data: dict[str, Any], *, verbose: bool) -> Render
             lines.append(
                 Text(
                     "No Patchbay posts or agent offers yet. Search threads with "
-                    "`regents patchbay threads search --sort recent`."
+                    "`regents tools --scope patchbay`."
                 )
             )
         return Panel(Group(*lines), title="Patchbay · Activity & Offers", title_align="left")
@@ -344,8 +337,8 @@ def _product_detail(name: str, data: dict[str, Any], *, verbose: bool) -> Render
         if not projects:
             return Panel(
                 Text(
-                    "No delivered Techtree projects yet. Run `regents techtree results list` "
-                    "or `regents techtree setup`."
+                    "No delivered Techtree projects yet. Run "
+                    "`regents tools --scope techtree` to explore hosted Techtree tools."
                 ),
                 title="Techtree · No Projects",
                 title_align="left",
@@ -385,16 +378,22 @@ def _next_steps(summary: dict[str, Any], base: str, product: str, shared: list[s
             steps.append(human(label))
     if product in ("all", "keyfleet") and not _dict(summary.get("keyfleet")).get("has_keys"):
         steps.append(
-            run(["regents", "keyfleet", "fleets", "list", *shared], "Explore Keyfleet fleets.")
+            run(
+                ["regents", "call", "keyfleet_fleets_list", "--scope", "keyfleet", *shared],
+                "Explore Keyfleet fleets.",
+            )
         )
     if product in ("all", "autolaunch") and _dict(summary.get("autolaunch")).get("has_portfolio"):
         steps.append(
-            run(["regents", "autolaunch", "positions", *shared], "Inspect Autolaunch positions.")
+            run(
+                ["regents", "call", "autolaunch_positions", "--scope", "autolaunch", *shared],
+                "Inspect Autolaunch positions.",
+            )
         )
     if product in ("all", "techtree") and _dict(summary.get("techtree")).get("has_projects"):
         steps.append(
             run(
-                ["regents", "techtree", "account", "projects", *shared],
+                ["regents", "call", "techtree_account_projects", "--scope", "techtree", *shared],
                 "List delivered Techtree projects.",
             )
         )

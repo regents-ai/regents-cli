@@ -33,11 +33,11 @@ from regents_cli.errors import (
 
 type Kind = Literal["done", "run", "human", "wallet", "patchbay"]
 
-PATCHBAY_SEARCH = ("regents", "patchbay", "threads", "search")
-PATCHBAY_POST = ("regents", "patchbay", "threads", "create")
+PATCHBAY_SEARCH = ("regents", "call", "patchbay_find_known_fixes", "--scope", "patchbay-public")
+PATCHBAY_POST = ("regents", "call", "patchbay_threads_create", "--scope", "patchbay")
 TITLE_LIMIT = 160
 #: The read-only command that says which wallet signed and which account it is paired to.
-WHOAMI = ("agents", "whoami")
+WHOAMI = ("whoami",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,9 +83,9 @@ def report(
 
 def search(host: str, code: str | None) -> Step:
     """What Patchbay already holds about this problem on this site, or about the site."""
-    words = ("--query", code) if code is not None else ()
+    words = ("-a", f"q={code}") if code is not None else ()
     return run(
-        (*PATCHBAY_SEARCH, *words, "--origin", host),
+        (*PATCHBAY_SEARCH, *words, "-a", f"site={host}"),
         "Before posting, search Patchbay (regents.sh/patchbay): someone may have posted this "
         "already, with a fix. Searching needs no sign-in.",
     )
@@ -121,25 +121,24 @@ def account_menu(host: str) -> str:
     return f"https://{host}/account/agents" if host == "regents.sh" else f"https://{host}/"
 
 
-def pair_first(namespace: str, host: str) -> list[Step]:
-    """The two steps that pair an agent: a person's code, made on the site the agent called,
-    then `agents pair`."""
+def pair_first(host: str = "regents.sh") -> list[Step]:
+    """Two steps to pair an agent: get a pairing code on regents.sh, then run `regents pair`."""
     return [
         human(
             f"Your person signs in on {host}, makes a pairing code with Pair New Agent in the "
-            "account menu and gives it to you. A pairing works on every Regent site. If a site "
-            "answers person_not_here, ask your person to sign in on that site once.",
+            "account menu and gives it to you. A pairing works across every Regents product. "
+            "If a site answers person_not_here, ask your person to sign in once.",
             account_menu(host),
         ),
-        redeem(namespace),
+        redeem(),
     ]
 
 
-def redeem(namespace: str) -> Step:
+def redeem() -> Step:
     return run(
-        ("regents", namespace, "agents", "pair"),
+        ("regents", "pair"),
         'Pair with that code: pipe {"code": …, "name": …, "harness": …}, or run it at a '
-        "terminal and it asks.",
+        "terminal and it prompts without echoing.",
     )
 
 
@@ -274,7 +273,7 @@ def _site_refused(error: CommandError, status: int, invocation: Invocation) -> l
         return [
             *signed_as(invocation),
             human(hint, account_menu(invocation.host)),
-            redeem(invocation.words[0]),
+            redeem(),
             run(again, f"Then run this again{invocation.piped}."),
         ]
     if error.code in HINTED and isinstance(hint, str):
@@ -335,14 +334,13 @@ def _site_refused(error: CommandError, status: int, invocation: Invocation) -> l
 
 
 def signed_as(invocation: Invocation) -> list[Step]:
-    """Before pairing after a refusal: the site's `agents whoami`, which answers an agent that
-    is not paired and names the wallet that signed. A pairing belongs to one wallet, and a
-    machine with two agent keys can sign with the one its person did not pair."""
-    if invocation.words[1:] == WHOAMI:
+    """Before pairing after a refusal: `regents whoami`, which answers an agent that is not
+    paired and names the wallet that signed."""
+    if invocation.words == WHOAMI:
         return []
     return [
         run(
-            ("regents", invocation.words[0], *WHOAMI),
+            ("regents", *WHOAMI),
             "First see which wallet signed this: a pairing belongs to one wallet. If your person "
             "already paired another of your agent keys, sign with that one (SIWA_AGENT_HOME "
             "names its folder) instead of pairing again.",

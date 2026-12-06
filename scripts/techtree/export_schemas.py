@@ -13,18 +13,18 @@ from typing import Final
 
 from pydantic import BaseModel
 
-from regents_cli.techtree.models.campaign import CampaignSpecV4
-from regents_cli.techtree.models.catalog import (
+from regents_techtree.models.campaign import CampaignSpecV4
+from regents_techtree.models.catalog import (
     CatalogIndexV2,
     ClimbSummaryV2,
     CompatibilityResultV2,
 )
-from regents_cli.techtree.models.climb import ClimbManifest
-from regents_cli.techtree.models.episode_receipt import EpisodeReceiptV3
-from regents_cli.techtree.models.execution_plan import ResolvedExecutionPlan
-from regents_cli.techtree.models.experiment import ExperimentManifestV4
-from regents_cli.techtree.models.run import RunRequestV2
-from regents_cli.techtree.models.uplift_report import UpliftReportV3
+from regents_techtree.models.climb import ClimbManifest
+from regents_techtree.models.episode_receipt import EpisodeReceiptV3
+from regents_techtree.models.execution_plan import ResolvedExecutionPlan
+from regents_techtree.models.experiment import ExperimentManifestV4
+from regents_techtree.models.run import RunRequestV2
+from regents_techtree.models.uplift_report import UpliftReportV3
 
 VERSION: Final = "v4"
 DESTINATION: Final = Path(__file__).resolve().parents[2] / "schemas/techtree" / VERSION

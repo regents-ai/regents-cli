@@ -12,13 +12,13 @@ import sys
 
 from build_release_core import SHIPPED, release_core_bytes
 
-from regents_cli.techtree.canonical import validate_digest
-from regents_cli.techtree.release.checks import (
+from regents_techtree.canonical import validate_digest
+from regents_techtree.release.checks import (
     ReleaseCheck,
     local_release_facts,
     verify_release_core,
 )
-from regents_cli.techtree.release.document import document_digest
+from regents_techtree.release.document import document_digest
 
 
 def generated_check(raw: bytes) -> ReleaseCheck:

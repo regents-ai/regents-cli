@@ -1,0 +1,34 @@
+[project]
+name = "regents-techtree"
+version = "2.0.0"
+description = "Optional local Techtree runner plugin for regents-cli (Climbs, Forge, Uplift, offline Post-Math signing/verification, and intake archive packing)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT AND Apache-2.0"
+authors = [{ name = "Regents Labs" }]
+keywords = ["regents", "techtree", "cli", "plugin"]
+dependencies = [
+  "regents-cli>=2.0.0,<3",
+  "filelock>=4.2.7,<5",
+  "pydantic>=2.14.2,<3",
+  "pyjwt[crypto]>=2.15,<3",
+  "pyyaml>=6,<7",
+  "rfc8785>=0.1,<1",
+]
+
+[project.entry-points."regents_cli.plugins"]
+techtree = "regents_techtree.cli:techtree_group"
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/regents_techtree"]
+artifacts = ["src/regents_techtree/resources/release/build-provenance.json"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "scripts/stamp_provenance.py"
+
+[tool.uv.sources]
+regents-cli = { workspace = true }

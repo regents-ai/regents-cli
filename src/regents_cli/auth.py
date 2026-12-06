@@ -11,7 +11,7 @@ from typing import Any
 
 import click
 
-from regents_cli import base, output, pqc, siwa, transactions
+from regents_cli import account_cmds, base, output, pqc, siwa, transactions
 from regents_cli.errors import (
     EXIT_AUTH,
     EXIT_CANCELLED,
@@ -19,16 +19,15 @@ from regents_cli.errors import (
     CommandError,
     UsageError,
 )
-from regents_cli.http import Request, base_address, data_with, send
+from regents_cli.http import Request, data_with, read_stdin, send
 from regents_cli.next_steps import Step, done, human, pair_first, run, run_piped
-from regents_cli.platforms import (
+from regents_cli.site import (
     DEFAULT_TIMEOUT_MS,
-    Command,
-    Platform,
+    SITE,
+    SITE_ALIASES,
     canonical_site,
-    pinned_platforms,
+    resolve_origin,
 )
-from regents_cli.runner import read_stdin, unpaired
 
 TIMEOUT = click.Option(
     ["--timeout-ms"],
@@ -55,24 +54,21 @@ def _display_path(path: Path) -> str:
 
 
 def _site_option(sites: list[str], *, default: str | None) -> click.Option:
-    public_sites = [s for s in sites if s != "ash-template"]
     return click.Option(
         ["--site"],
         type=click.Choice(sites),
-        metavar="SITE",
         default=default,
         show_default=default is not None,
         callback=lambda _ctx, _param, value: canonical_site(value) if value is not None else None,
-        help="Site to sign in to ("
-        + ", ".join(public_sites)
-        + "). One sign-in to regents covers Keyfleet, Autolaunch, Patchbay, Techtree "
-        "and Protocol on regents.sh.",
+        help="The site to sign in to. One sign-in to regents covers Keyfleet, Autolaunch, "
+        "Patchbay, Techtree and Protocol on regents.sh.",
     )
 
 
-def auth_group(sites: list[str]) -> click.Group:
-    default_site = "regents" if "regents" in sites else None
-    site = _site_option(sites, default=default_site)
+def auth_group(sites: list[str] | None = None) -> click.Group:
+    choices = sorted(set(sites) if sites else set(SITE_ALIASES))
+    default_site = SITE if SITE in choices else choices[0]
+    site = _site_option(choices, default=default_site)
     group = click.Group(
         "auth",
         help="Sign in to a site with a wallet. One agent key on this machine signs every "
@@ -110,7 +106,7 @@ def auth_group(sites: list[str]) -> click.Group:
             "status",
             callback=status,
             params=[
-                _site_option(sites, default=None),
+                _site_option(choices, default=None),
                 click.Option(
                     ["--base-url"],
                     help="The site's address, such as http://localhost:4010 for a local site.",
@@ -270,18 +266,14 @@ def login(
 
 
 def after_sign_in(site: str, as_json: bool) -> list[Step]:
-    """Signed in: check the pairing where the site can say, or the sign-in is all there was."""
-    try:
-        platform, probe = identity_probe(site)
-    except CommandError:
-        return [done(f"Signed in to {site}; nothing more to run.")]
+    """Signed in: check pairing via `regents whoami`, then read the unified overview."""
     steps = [
         run(
-            ["regents", platform.name, *probe.words, *_json(as_json)],
+            ["regents", "whoami", *_json(as_json)],
             "Check whether this agent is paired to a person's account.",
         )
     ]
-    if site == "regents":
+    if site == SITE:
         steps.append(
             run(
                 ["regents", "overview", *_json(as_json)],
@@ -299,52 +291,29 @@ def _json(as_json: bool) -> list[str]:
 def status(
     as_json: bool, timeout_ms: int, site: str | None = None, base_url: str | None = None
 ) -> None:
-    if site is not None:
-        identity_probe(site)
+    target_site = canonical_site(site) if site is not None else SITE
+    origin = resolve_origin(base_url)
     key = siwa.load_key()
     receipts = siwa.receipts()
     found: dict[str, Any] = {}
     mine = [s for s, receipt in receipts.items() if this_machine_signs(receipt, key)]
-    addresses: dict[str, str] = {}
-    for p in pinned_platforms():
-        if p.site not in addresses or p.name == "protocol":
-            addresses[p.site] = base_address(
-                base_url if (site is None or p.site == site) else None,
-                p.env_var,
-                p.base_url,
-                fallback_env_var=p.fallback_env_var,
-            )
-    confirmable = [s for s in mine if s in addresses]
-    if confirmable:
-        confirmation_site = (
-            site
-            if site in confirmable
-            else "regents"
-            if "regents" in confirmable
-            else confirmable[0]
-        )
-        confirmation_base = addresses[confirmation_site]
-        siwa.signs_for(confirmation_site, confirmation_base, timeout_ms)
+    if target_site in mine:
+        siwa.signs_for(target_site, origin, timeout_ms)
         told = siwa.confirm(
-            confirmation_site,
-            siwa.current(confirmation_site, timeout_ms),
-            confirmation_base,
+            target_site,
+            siwa.current(target_site, timeout_ms),
+            origin,
             timeout_ms,
         )
-        listing, person = told["agentRegistration"], told["agentBook"]
-        found["registry_listing"] = listing["registryUrl"] if listing else None
+        listing_obj, person = told["agentRegistration"], told["agentBook"]
+        found["registry_listing"] = listing_obj["registryUrl"] if listing_obj else None
         found["world_id"] = (
             {"human_id": person["humanId"], "agent_count": person["agentCount"]} if person else None
         )
-    selected = site or ("regents" if "regents" in mine else mine[0] if mine else None)
-    if selected is not None:
-        try:
-            platform, probe = identity_probe(selected)
-        except CommandError as error:
-            found["pairing_status"] = {"site": selected, **error.as_json()}
-        else:
-            told = pairing_status(platform, probe, timeout_ms, base_url=base_url)
-            found["pairing_status"] = {"site": selected, **told}
+        found["pairing_status"] = {
+            "site": target_site,
+            **pairing_status(origin, timeout_ms, site=target_site),
+        }
     answer: dict[str, Any] = {
         "agent_key": key.address if key is not None else None,
         # Read after the signed reads above: they renew a run-out sign-in this machine's key made.
@@ -395,9 +364,8 @@ def after_status(answer: dict[str, Any]) -> list[Step]:
         if not row["fresh"] and not row["renews"]
     ]
     pairing = answer.get("pairing_status")
-    if isinstance(pairing, dict) and unpaired(pairing):
-        platform = _preferred_platform(pairing["site"])
-        steps += pair_first(platform.name, platform.host)
+    if isinstance(pairing, dict) and account_cmds.is_unpaired(pairing):
+        steps += pair_first()
     return steps or [done("Signed in and nothing waits; nothing more to run.")]
 
 
@@ -670,64 +638,13 @@ def signs(receipt: siwa.Receipt, key: siwa.Key | None) -> str:
     return "this machine" if this_machine_signs(receipt, key) else "you"
 
 
-def probe_of(platform: Platform) -> Command | None:
-    """The site's pinned read-only identity and pairing probe, `agents whoami`; never the
-    rewarding legacy check-in."""
-    return next(
-        (
-            command
-            for command in platform.commands
-            if command.words == ("agents", "whoami")
-            and command.method == "GET"
-            and command.effect == "read"
-            and command.authority == "signed_agent"
-            and not command.inputs
-            and command.body is None
-        ),
-        None,
-    )
-
-
-def pairing_status(
-    platform: Platform, probe: Command, timeout_ms: int, *, base_url: str | None = None
-) -> dict[str, Any]:
-    """The site's answer to its probe, at its address, signed with this machine's key and its
-    sign-in to the site."""
-    base = base_address(
-        base_url, platform.env_var, platform.base_url, fallback_env_var=platform.fallback_env_var
-    )
-    siwa.signs_for(platform.site, base, timeout_ms)
-    request = Request(probe.method, probe.path)
-    signed = replace(
-        request, headers=siwa.sign(request, siwa.current(platform.site, timeout_ms), base)
-    )
-    return data_with(send(base, signed, timeout_ms))
-
-
-def _preferred_platform(site: str) -> Platform:
-    """The primary command tree for `site` (preferring `protocol` for unified `regents`)."""
-    target = canonical_site(site)
-    candidates = [p for p in pinned_platforms() if p.site == target]
-    return next((p for p in candidates if p.name == "protocol"), candidates[0])
-
-
-def identity_probe(site: str) -> tuple[Platform, Command]:
-    """The site's command tree and its pinned read-only probe."""
-    target = canonical_site(site)
-    ordered = sorted(
-        (p for p in pinned_platforms() if p.site == target),
-        key=lambda p: (0 if p.name == "protocol" else 1, p.name),
-    )
-    for platform in ordered:
-        probe = probe_of(platform)
-        if probe is not None:
-            return platform, probe
-    raise CommandError(
-        "identity_probe_unavailable",
-        f"This release has no read-only identity probe for {site}. "
-        "Use the site's agent guide and a CLI release that includes its agents whoami command. "
-        "No check-in was sent.",
-    )
+def pairing_status(origin: str, timeout_ms: int, *, site: str = SITE) -> dict[str, Any]:
+    """Read-only pairing status via `GET /api/agents/v1/whoami`, signed with the local key."""
+    siwa.signs_for(site, origin, timeout_ms)
+    request = Request("GET", account_cmds.WHOAMI_PATH)
+    signed = replace(request, headers=siwa.sign(request, siwa.current(site, timeout_ms), origin))
+    answered = send(origin, signed, timeout_ms)
+    return data_with(answered) if "data" in answered else answered
 
 
 def logout(site: str, as_json: bool) -> None:

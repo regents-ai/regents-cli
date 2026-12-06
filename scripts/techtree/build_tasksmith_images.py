@@ -24,7 +24,7 @@ from typing import Final
 
 from package_tasksmith import HELD_OUT_TASKS, TRAINING_TASKS
 
-from regents_cli.techtree.fs import atomic_write_json
+from regents_techtree.fs import atomic_write_json
 
 AGENT_LAYER: Final = Path(__file__).resolve().parent / "tasksmith-image/agent-layer.Dockerfile"
 DEFAULT_REPOSITORY: Final = "ghcr.io/regents-ai/techtree-tasksmith"

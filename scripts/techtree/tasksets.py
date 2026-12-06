@@ -16,15 +16,15 @@ from typing import Any, Final, Literal
 
 from build_engine_bundle import locked_hub_wheel_digest, package_source_digest
 
-from regents_cli.techtree.canonical import canonical_json_bytes, digest_object, validate_digest
-from regents_cli.techtree.constants import DIGEST_PREFIX, TASKSET_LOCK_SCHEMA_VERSION
-from regents_cli.techtree.engines.bundle import PACKAGES_DIRECTORY, read_engine_descriptor
-from regents_cli.techtree.engines.registry import EngineRegistry
-from regents_cli.techtree.engines.runner import EngineRunner
-from regents_cli.techtree.errors import EngineError, VerificationError
-from regents_cli.techtree.models.base import ArtifactRef, Digest
-from regents_cli.techtree.models.campaign import HubPackageRef, TaskSelection, TasksetRef
-from regents_cli.techtree.models.validation import (
+from regents_techtree.canonical import canonical_json_bytes, digest_object, validate_digest
+from regents_techtree.constants import DIGEST_PREFIX, TASKSET_LOCK_SCHEMA_VERSION
+from regents_techtree.engines.bundle import PACKAGES_DIRECTORY, read_engine_descriptor
+from regents_techtree.engines.registry import EngineRegistry
+from regents_techtree.engines.runner import EngineRunner
+from regents_techtree.errors import EngineError, VerificationError
+from regents_techtree.models.base import ArtifactRef, Digest
+from regents_techtree.models.campaign import HubPackageRef, TaskSelection, TasksetRef
+from regents_techtree.models.validation import (
     TasksetLock,
     TasksetValidationReceipt,
     UpstreamValidationSummary,
@@ -32,8 +32,8 @@ from regents_cli.techtree.models.validation import (
     ValidationEvidence,
     ValidationMethod,
 )
-from regents_cli.techtree.tasksets.membership import membership_digest
-from regents_cli.techtree.verifiers.config import TaskImagesToml, TasksetToml
+from regents_techtree.tasksets.membership import membership_digest
+from regents_techtree.verifiers.config import TaskImagesToml, TasksetToml
 
 VALIDATE_EXECUTABLE: Final = "vf-validate"
 INSPECT_TASKSET_TOOL: Final = "inspect_taskset.py"

@@ -22,16 +22,16 @@ from package_tasksmith import HELD_OUT_TASKS, TRAINING_TASKS
 from pydantic import BaseModel
 from tasksets import TasksetValidation, lock_taskset, validate_taskset
 
-from regents_cli.techtree.canonical import canonical_json_bytes, digest_object
-from regents_cli.techtree.engines.bundle import (
+from regents_techtree.canonical import canonical_json_bytes, digest_object
+from regents_techtree.engines.bundle import (
     embedded_engine_root,
     engine_bundle_digest,
     read_engine_descriptor,
 )
-from regents_cli.techtree.engines.installer import EngineInstaller, find_uv
-from regents_cli.techtree.engines.registry import EngineRegistry
-from regents_cli.techtree.models.base import Digest
-from regents_cli.techtree.models.campaign import (
+from regents_techtree.engines.installer import EngineInstaller, find_uv
+from regents_techtree.engines.registry import EngineRegistry
+from regents_techtree.models.base import Digest
+from regents_techtree.models.campaign import (
     SKILL_MUTATION_POINTER,
     SUBJECT_AGENT,
     AgentSpecV2,
@@ -64,12 +64,12 @@ from regents_cli.techtree.models.campaign import (
     TasksetRef,
     VariantSchedule,
 )
-from regents_cli.techtree.models.catalog import (
+from regents_techtree.models.catalog import (
     CatalogClimbEntry,
     CatalogIndexV2,
     CatalogObjectLocationV2,
 )
-from regents_cli.techtree.models.climb import (
+from regents_techtree.models.climb import (
     CandidateConstraints,
     CandidatePolicy,
     ClimbManifest,
@@ -77,7 +77,7 @@ from regents_cli.techtree.models.climb import (
     LeaderboardPolicy,
     PublicationPolicy,
 )
-from regents_cli.techtree.models.data_policy import (
+from regents_techtree.models.data_policy import (
     CandidateSkillPolicy,
     DataOwner,
     DataPolicy,
@@ -85,20 +85,20 @@ from regents_cli.techtree.models.data_policy import (
     RawEpisodePolicy,
     RevocationPolicy,
 )
-from regents_cli.techtree.models.execution_plan import (
+from regents_techtree.models.execution_plan import (
     EvaluationEngineRef,
     EvidenceBackendSpec,
     ExecutionBackendSpec,
     ResolvedExecutionPlan,
     SubjectBackendSpec,
 )
-from regents_cli.techtree.models.validation import TasksetLock, TasksetValidationReceipt
-from regents_cli.techtree.paths import TechtreePaths
-from regents_cli.techtree.release.document import document_digest
-from regents_cli.techtree.verifiers.config import TaskImagesToml
+from regents_techtree.models.validation import TasksetLock, TasksetValidationReceipt
+from regents_techtree.paths import TechtreePaths
+from regents_techtree.release.document import document_digest
+from regents_techtree.verifiers.config import TaskImagesToml
 
 ROOT: Final = Path(__file__).resolve().parents[2]
-CATALOG_ROOT: Final = ROOT / "src/regents_cli/techtree/resources/catalog"
+CATALOG_ROOT: Final = ROOT / "packages/regents-techtree/src/regents_techtree/resources/catalog"
 
 #: The pinned Hermes release the subject runs, named by its tag; v2026.9.24 is Hermes 0.21.5.
 #: Both subject images already hold it, so no episode downloads it

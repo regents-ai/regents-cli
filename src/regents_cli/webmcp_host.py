@@ -25,11 +25,10 @@ import json
 import math
 import re
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Sequence
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
-from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urlsplit
 
@@ -40,8 +39,8 @@ from jsonschema.exceptions import best_match
 from regents_cli import output, siwa
 from regents_cli.agent_hosts import Signer
 from regents_cli.errors import CommandError
-from regents_cli.http import Request, same_origin
-from regents_cli.platforms import Platform
+from regents_cli.http import Request, same_origin, send
+from regents_cli.site import CAPABILITIES_PATHS, DEFAULT_TIMEOUT_MS, SITE
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, Page, Playwright
@@ -103,50 +102,37 @@ def _normalize_tool(tool: dict[str, Any]) -> dict[str, Any]:
     return tool
 
 
-def tool_manifest(platform: Platform) -> dict[str, Any]:
-    """The site's pinned WebMCP tool manifests, shipped beside its command description."""
-    folder = files("regents_cli.platforms") / platform.name
-    manifest: dict[str, Any] = json.loads(folder.joinpath("tool_manifest.json").read_text("utf-8"))
+def fetch_live_manifest(origin: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> dict[str, Any]:
+    """Fetch and merge live WebMCP tool manifests directly from `origin` without following
+    redirects. Guarantees zero drift against newly deployed WebMCP signed tools."""
     merged: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for tool in manifest.get("tools", []):
-        normalized = _normalize_tool(tool)
-        if normalized["name"] not in seen:
-            merged.append(normalized)
-            seen.add(normalized["name"])
-    for fragment in sorted(folder.iterdir(), key=lambda path: path.name):
-        if fragment.name.endswith("_tools.json") and fragment.is_file():
-            for tool in json.loads(fragment.read_text("utf-8")).get("tools", []):
-                normalized = _normalize_tool(tool)
-                if normalized["name"] not in seen:
-                    merged.append(normalized)
-                    seen.add(normalized["name"])
-    manifest["tools"] = merged
-    return manifest
-
-
-def browser_tool_manifest(platform: Platform, platforms: Sequence[Platform]) -> dict[str, Any]:
-    """The combined WebMCP tool manifest for every product hosted on `platform.site`.
-
-    On unified `regents.sh`, pages under `/`, `/keyfleet/*`, `/autolaunch/*`, `/patchbay/*`, and
-    `/techtree/*` all sign for audience `regents`, so `regents browser` trusts the merged tool
-    definitions from every platform sharing `platform.site`.
-    """
-    merged = tool_manifest(platform)
-    merged["audience"] = platform.site
-    seen = {tool["name"] for tool in merged["tools"]}
-    for sibling in platforms:
-        if sibling.site != platform.site or sibling.name == platform.name:
+    fetched_any = False
+    for path in CAPABILITIES_PATHS:
+        try:
+            body = send(origin, Request("GET", path), timeout_ms)
+        except CommandError:
+            if path == "/capabilities.json":
+                raise
             continue
-        folder = files("regents_cli.platforms") / sibling.name
-        if not folder.joinpath("tool_manifest.json").is_file():
+        fetched_any = True
+        tools = body.get("tools")
+        if not isinstance(tools, list):
             continue
-        extra = tool_manifest(sibling)
-        for tool in extra.get("tools", []):
-            if tool["name"] not in seen:
-                merged["tools"].append(tool)
-                seen.add(tool["name"])
-    return merged
+        for raw in tools:
+            if not isinstance(raw, dict) or not isinstance(raw.get("name"), str):
+                continue
+            normalized = _normalize_tool(raw)
+            name = normalized["name"]
+            if name not in seen:
+                merged.append(normalized)
+                seen.add(name)
+    if not fetched_any:
+        raise CommandError(
+            "manifest_unavailable",
+            f"Could not load live WebMCP capability manifests from {origin}.",
+        )
+    return {"audience": SITE, "origin": origin, "tools": merged}
 
 
 def origin_of(url: str) -> str | None:
@@ -554,7 +540,7 @@ class PageHost:
             await self.playwright.stop()
 
 
-def server(platform: Platform, host: PageHost) -> Any:
+def server(site: str, host: PageHost) -> Any:
     """The MCP server an agent host talks to over stdin and stdout."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
@@ -568,7 +554,7 @@ def server(platform: Platform, host: PageHost) -> Any:
             await host.close()
 
     mcp = MCPServer(
-        name=f"regents-browser-{platform.site}",
+        name=f"regents-browser-{site}",
         instructions=(
             f"Pages of {host.bridge.origin} in a browser of your own. Open a page, list the "
             "tools it offers, then call them. Signed tools are signed with your agent key, once "

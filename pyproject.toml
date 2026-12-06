@@ -1,13 +1,13 @@
 [project]
 name = "regents-cli"
-version = "1.16.0"
-description = "The regents command: every Regents Labs site from one command line."
+version = "2.0.0"
+description = "The regents command: live MCP discovery, SIWA/PQ signing, Base transactions, defense recipes, and browser/MCP bridges for regents.sh."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT AND Apache-2.0"
 license-files = ["LICENSE", "LICENSES/*", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Regents Labs" }]
-keywords = ["regents", "cli", "agents"]
+keywords = ["regents", "cli", "agents", "mcp", "webmcp", "siwa"]
 dependencies = [
   "click>=8.2,<9",
   "cryptography>=50.0.2,<51",
@@ -15,22 +15,15 @@ dependencies = [
   "eth-account>=0.13,<1",
   "eth-keys>=0.8,<1",
   "eth-utils>=6,<7",
-  "filelock>=4.2.7,<5",
   "httpx[socks]>=0.28,<1",
   "markdown-it-py>=4,<5",
   "pydantic>=2.14.2,<3",
-  "pyjwt[crypto]>=2.15,<3",
-  "pyyaml>=6,<7",
   "rfc8785>=0.1,<1",
   "rich>=14,<16",
   "rich-click>=1.9.9,<2",
 ]
 
 [project.optional-dependencies]
-# What a site's `make check-cli` needs to run regents_cli.check_commands.
-check = [
-  "jsonschema>=4.25,<5",
-]
 # What `regents mcp` needs: the MCP SDK and the HTTP client its transport takes.
 mcp = [
   "anyio>=4.16,<5",
@@ -39,11 +32,15 @@ mcp = [
   "mcp-types>=2.3,<3",
 ]
 # What `regents browser` needs: the MCP SDK, Playwright with its Chromium installed beside it,
-# and the schema checker for a signed tool's input.
+# and the schema checker for live signed WebMCP tools.
 browser = [
   "jsonschema>=4.25,<5",
   "mcp>=2.3,<3",
   "playwright>=1.64.1,<1.65",
+]
+# Optional local Techtree runner plugin (Climbs, Forge, Uplift, offline formal proofs, archive packing).
+techtree = [
+  "regents-techtree>=2.0.0,<3",
 ]
 
 [project.scripts]
@@ -55,19 +52,22 @@ Issues = "https://github.com/regents-ai/regents-cli/issues"
 
 [dependency-groups]
 dev = [
-  # make check runs regents_cli.check_commands, which the `check` extra carries for sites.
   "jsonschema>=4.25,<5",
   "mypy>=2.4.1,<3",
+  "pytest>=8.3,<9",
   "ruff>=0.17.3,<1",
-  "types-pyyaml>=6,<7",
   "types-jsonschema>=4.25,<5",
+  "types-pyyaml>=6,<7",
   "hatchling>=1.33,<2",
-  # The `mcp` and `browser` extras, so mypy can check the agent host commands.
+  # Optional extras so mypy and pytest cover mcp, browser, and the local techtree workspace package.
   "anyio>=4.16,<5",
   "httpx2>=2.16,<3",
   "mcp>=2.3,<3",
   "mcp-types>=2.3,<3",
   "playwright>=1.64.1,<1.65",
+  "filelock>=4.2.7,<5",
+  "pyjwt[crypto]>=2.15,<3",
+  "pyyaml>=6,<7",
 ]
 
 [build-system]
@@ -76,12 +76,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/regents_cli"]
-# The source-commit stamp is gitignored, so hatchling only packages it when named here.
-artifacts = ["src/regents_cli/techtree/resources/release/build-provenance.json"]
-
-# Stamps the source commit into the wheel; refuses a tree that differs from it.
-[tool.hatch.build.targets.wheel.hooks.custom]
-path = "scripts/stamp_provenance.py"
 
 [tool.uv]
 default-groups = ["dev"]
@@ -93,13 +87,17 @@ build-constraint-dependencies = [
     "trove-classifiers==2026.9.21.13",
 ]
 
+[tool.uv.workspace]
+members = ["packages/regents-techtree"]
+
+[tool.uv.sources]
+regents-techtree = { workspace = true }
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "scripts"]
-# Techtree's engine bundle is hashed byte for byte into every run, and its Hub taskset packages
-# are published byte for byte; neither is ever reformatted.
-extend-exclude = ["src/regents_cli/techtree/resources", "tasksets"]
+src = ["src", "scripts", "tests", "packages/regents-techtree/src"]
+extend-exclude = ["packages/regents-techtree/src/regents_techtree/resources", "tasksets"]
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP", "W"]
@@ -107,7 +105,10 @@ select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP", "W"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "scripts"]
-mypy_path = ["src", "scripts"]
-# The engine bundle imports Verifiers, which lives only in the engine's own environment.
-exclude = ["^src/regents_cli/techtree/resources/"]
+files = ["src", "scripts/check_wheel.py", "scripts/check_live.py", "scripts/verify_defend_invariants.py"]
+mypy_path = ["src", "scripts", "packages/regents-techtree/src"]
+exclude = ["^packages/regents-techtree/src/regents_techtree/resources/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "packages/regents-techtree/src"]

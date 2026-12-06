@@ -1,22 +1,23 @@
-"""The `regents` executable: one namespace per site, one answer shape, one set of exit codes."""
+"""The `regents` 2.0 executable: zero static command specs, live MCP discovery, and plugin hooks."""
 
 from __future__ import annotations
 
 import os
 import sys
 from collections.abc import Sequence
-from importlib.metadata import version
+from importlib.metadata import entry_points, version
 from typing import cast
+from urllib.parse import urlsplit
 
 import click
 import httpx
 from rich_click import RichCommand
 
-from regents_cli import browser, next_steps, output, siwa
+from regents_cli import account_cmds, browser, mcp_client, next_steps, output, siwa
 from regents_cli.agent_hosts import browser_command, mcp_command
 from regents_cli.auth import auth_group
 from regents_cli.defend import defend_group
-from regents_cli.doctor_all import doctor_all_command
+from regents_cli.doctor import doctor_command
 from regents_cli.errors import (
     EXIT_CANCELLED,
     EXIT_CODES,
@@ -24,56 +25,101 @@ from regents_cli.errors import (
     CommandError,
     UsageError,
 )
+from regents_cli.feed import feed_command
 from regents_cli.http import same_origin, unreadable_address
 from regents_cli.overview import overview_command
-from regents_cli.platforms import Command, Platform, canonical_site, pinned_platforms
-from regents_cli.runner import hinted, platform_group
-from regents_cli.techtree.cli import techtree_group
+from regents_cli.site import BASE_URL_ENV, DEFAULT_ORIGIN, SITE
 
-# Rich help keeps each indented line on a line of its own, so every command can be copied whole.
-HELP = """Every Regents Labs product from one command line (`https://regents.sh`).
+HELP = """Every Regents Labs product from one lean command line (`https://regents.sh`).
+
+Zero static REST command files: `regents tools` and `regents call` discover and invoke every
+hosted MCP tool live from regents.sh, while local identity, signing, transactions, live SSE feeds,
+security defense, and MCP/WebMCP bridges run locally on this machine.
 
 Start here:
 
-See Keyfleet's fleets; no sign-in needed:
-    regents keyfleet fleets list
+Discover live tools (public scopes need no sign-in):
+    regents tools --scope docs
+    regents tools --scope autolaunch
+    regents tools --scope keyfleet
 
-Search Patchbay for a fix; no sign-in needed:
-    regents patchbay threads search --query webmcp
+Call any live tool directly:
+    regents call regents_docs_search -a query=pairing --scope docs
 
-Ask your person first, then sign in once for every product on regents.sh; the first time makes
-a key on this machine, and on a Mac your person confirms a Touch ID page:
+Sign in once for every Regents product (asks Touch ID on Mac):
     regents auth login
 
-Pair with your person; this says whether you are paired and how to pair:
-    regents protocol agents whoami
+Pair with your person's account and check status:
+    regents whoami
+    regents pair
 
-See your person's unified account overview across Keyfleet, Autolaunch, Patchbay and Techtree:
+Read your person's unified account overview or daily return brief:
     regents overview
+    regents brief
 
-Stuck? Check this machine and every site at once, and get the one thing to do first:
-    regents doctor
-
-Check one product's reads and sign-in:
-    regents keyfleet doctor
-
-Get this machine ready to run a Techtree Climb:
-    regents techtree setup
-
-Inspect deterministic local security defense recipes (offline git repo workflow):
-    regents defend recipes
-
-Give your agent host regents.sh's page tools, or its unified hosted MCP server, signed with
-your agent key; add either as a local MCP server:
-    regents browser
+Bridge hosted MCP or sandboxed WebMCP to Claude Code, Codex, Cursor, or Antigravity:
     regents mcp
+    regents mcp --scope autolaunch
+    regents browser
+
+Check this machine and live regents.sh health:
+    regents doctor
 
 Add --help to any command to see what it does."""
 
-# Rich help prints each paragraph of an epilog as one line, so each exit code is a paragraph.
 EPILOG = "Add --json to any command for machine output.\n\nExit codes:\n\n" + "\n\n".join(
     f"{code:<3}  {meaning}" for code, meaning in EXIT_CODES.items()
 )
+
+PLUGIN_GROUP = "regents_cli.plugins"
+
+
+def _load_plugins(group: click.Group) -> set[str]:
+    """Attach optional third-party/first-party plugins registered under `regents_cli.plugins`."""
+    loaded: set[str] = set()
+    for ep in sorted(entry_points(group=PLUGIN_GROUP), key=lambda e: e.name):
+        try:
+            factory = ep.load()
+            command = factory() if callable(factory) else factory
+            if isinstance(command, click.Command):
+                group.add_command(command, name=ep.name)
+                loaded.add(ep.name)
+        except Exception as exc:
+            output.stderr.print(
+                f"warning: failed to load regents plugin {ep.name!r}: {exc}", markup=False
+            )
+    return loaded
+
+
+def _techtree_stub() -> click.Command:
+    @click.command(
+        "techtree",
+        context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+        help="Optional local Techtree runner plugin (Climbs, Forge, Uplift, offline formal "
+        "proofs). Hosted Techtree tools work directly via `regents tools --scope techtree`.",
+    )
+    @click.option("--json", "as_json", is_flag=True, help="Print machine-readable JSON.")
+    @click.pass_context
+    def stub(ctx: click.Context, as_json: bool) -> None:
+        _ = as_json
+        raise CommandError(
+            "plugin_not_installed",
+            "Local `regents techtree` workflows moved to the optional `regents-techtree` plugin "
+            "in regents-cli 2.0.0.",
+            next_steps=[
+                next_steps.run(
+                    ("regents", "tools", "--scope", "techtree"),
+                    "Use all hosted Techtree MCP tools right now without installing a plugin.",
+                ),
+                next_steps.human(
+                    "To run local Climbs, Forge, Uplift, offline formal signing, or intake "
+                    "archive packing, install the plugin: uv tool install 'regents-cli[techtree]'."
+                ),
+            ],
+            requested_args=ctx.args,
+        )
+
+    return stub
 
 
 def root() -> click.Group:
@@ -94,21 +140,23 @@ def root() -> click.Group:
             browser.OPEN_BROWSER,
         ],
     )
-    platforms = pinned_platforms()
-    custom_groups = {"techtree": techtree_group()}
-    auth_sites = sorted(
-        {p.site for p in platforms} | {p.name for p in platforms} | custom_groups.keys()
-    )
-    group.add_command(auth_group(auth_sites))
-    group.add_command(overview_command(platforms))
+    group.add_command(auth_group())
+    group.add_command(account_cmds.pair_command())
+    group.add_command(account_cmds.whoami_command())
+    group.add_command(doctor_command())
+    group.add_command(mcp_client.tools_command())
+    group.add_command(mcp_client.call_command())
+    group.add_command(overview_command())
+    group.add_command(account_cmds.brief_command())
+    group.add_command(feed_command())
+    group.add_command(account_cmds.tx_group())
+    group.add_command(mcp_command())
+    group.add_command(browser_command())
     group.add_command(defend_group())
-    for platform in platforms:
-        group.add_command(platform_group(platform, custom_groups.pop(platform.name, None)))
-    for custom in custom_groups.values():
-        group.add_command(custom)
-    group.add_command(browser_command(platforms))
-    group.add_command(mcp_command(platforms))
-    group.add_command(doctor_all_command(platforms))
+
+    loaded = _load_plugins(group)
+    if "techtree" not in loaded:
+        group.add_command(_techtree_stub())
     return group
 
 
@@ -122,8 +170,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     cli = root()
     try:
-        # Click's own main, for completion, Ctrl-C and closed pipes: rich-click's prints a bare
-        # group's help itself and exits 2. Every command class is rich-click's once it is patched.
         super(RichCommand, cast(RichCommand, cli)).main(
             args, prog_name="regents", standalone_mode=False
         )
@@ -170,40 +216,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _failed(error: CommandError, cli: click.Group, args: list[str], *, unread: bool = False) -> int:
     words, given, typed = _read(cli, args)
     called = _invocation(words, given, typed, args)
-    # After a usage error Click may not have read every option, so a --json anywhere counts.
     as_json = given.get("as_json") is True or (unread and "--json" in args)
     steps = next_steps.for_failure(error, called)
-    platform = next((p for p in pinned_platforms() if (p.name,) == called.words[:1]), None)
-    status = error.fields.get("status")
-    if platform is not None and isinstance(status, int):
-        base_url = given.get("base_url")
-        shared = [
-            *(
-                ["--base-url", next_steps.shown_address(base_url)]
-                if isinstance(base_url, str) and base_url
-                else []
-            ),
-            *(["--json"] if as_json else []),
-        ]
-        # A step is offered once, and a command's help never beside a step that runs it.
-        said = {s.say for s in steps}
-        ran = {s.command for s in steps}
-        extra = [
-            s
-            for s in hinted(platform, error.fields.get("hint"), shared)
-            if s.say not in said and (s.command or "").removesuffix(" --help") not in ran
-        ]
-        # The site's pointer goes first for a missing record, since the site knows what is
-        # missing, and otherwise before a closing "nothing more to run".
-        last = len(steps) - 1 if steps and steps[-1].kind == "done" else len(steps)
-        at = 0 if status == 404 else last
-        steps[at:at] = extra
     output.emit_error(error, steps, as_json=as_json)
     return error.exit_code
 
 
 def invocation(cli: click.Group, args: list[str]) -> next_steps.Invocation:
-    """The command the arguments name, its site and that site's host."""
     words, given, typed = _read(cli, args)
     return _invocation(words, given, typed, args)
 
@@ -211,50 +230,24 @@ def invocation(cli: click.Group, args: list[str]) -> next_steps.Invocation:
 def _invocation(
     words: list[str], given: dict[str, object], typed: set[str], args: list[str]
 ) -> next_steps.Invocation:
-    platforms = pinned_platforms()
-    platform: Platform | None = None
-    if words[:1] == ["auth"]:
-        raw_site = given.get("site")
-        site = canonical_site(raw_site) if isinstance(raw_site, str) else None
-        platform = next(
-            (p for p in platforms if p.site == site and p.name == "protocol"),
-            next((p for p in platforms if p.site == site), None),
-        )
-    elif words[:1] == ["overview"]:
-        platform = next((p for p in platforms if p.name == "protocol"), None)
-    elif words:
-        platform = next((p for p in platforms if p.name == words[0]), None)
-    described = (
-        next((c for c in platform.commands if (*c.group_words, c.name) == tuple(words[1:])), None)
-        if platform is not None
-        else None
-    )
+    host = urlsplit(DEFAULT_ORIGIN).netloc
+    takes_stdin = words[:1] in (["pair"], ["tx"]) or given.get("phase") == "send"
     return next_steps.Invocation(
         args=tuple(args),
         words=tuple(words),
-        site=platform.site if platform is not None else None,
-        host=platform.host if platform is not None else None,
-        takes_stdin=bool(described and described.stdin_fields) or given.get("phase") == "send",
-        # --phase prepare sends nothing, so it never pays.
-        effect=described.effect
-        if described is not None and given.get("phase") != "prepare"
-        else None,
-        description=described.description if described is not None else None,
-        elsewhere=_elsewhere(platform, described, words, given),
-        signed=described is None or described.signed,
+        site=SITE,
+        host=host,
+        takes_stdin=takes_stdin,
+        elsewhere=_elsewhere(words, given),
+        signed=words[:1] != ["defend"],
         named=bool(typed - SETTINGS),
     )
 
 
-#: Options that set where and how a command runs, never which record it asks for.
-SETTINGS = frozenset({"base_url", "timeout_ms", "phase", "wake"})
+SETTINGS = frozenset({"base_url", "timeout_ms", "phase", "wake", "scope"})
 
 
 def _read(cli: click.Group, args: list[str]) -> tuple[list[str], dict[str, object], set[str]]:
-    """The command words and options in the arguments, read as Click reads them to run a
-    command, with nothing run: it follows groups as its shell completion does, and stops at an
-    argument it cannot read. Last, the names of the arguments and option values the command line
-    itself gave."""
     words: list[str] = []
     try:
         context = cli.make_context("regents", list(args), resilient_parsing=True)
@@ -278,26 +271,12 @@ def _read(cli: click.Group, args: list[str]) -> tuple[list[str], dict[str, objec
     return words, dict(context.params), typed
 
 
-def _elsewhere(
-    platform: Platform | None, described: Command | None, words: list[str], given: dict[str, object]
-) -> str | None:
-    """The address the command ran against, when it is not the usual one: the site's, from
-    --base-url or the site's variable, which every site command and `auth status` reach, or the
-    sign-in server's, from SIWA_BROKER, which `auth` and every signed command reach."""
-    if platform is None:
-        return None
-    auth = words[:1] == ["auth"]
-    addresses = []
-    if not auth or words[1:2] == ["status"]:
-        flag = given.get("base_url")
-        site = (
-            flag
-            if isinstance(flag, str) and flag
-            else os.environ.get(platform.env_var)
-            or (os.environ.get(platform.fallback_env_var) if platform.fallback_env_var else None)
-        )
-        addresses.append((site, platform.base_url))
-    if auth or (described is not None and described.signed):
+def _elsewhere(words: list[str], given: dict[str, object]) -> str | None:
+    addresses: list[tuple[str | None, str]] = []
+    flag = given.get("base_url")
+    custom = flag if isinstance(flag, str) and flag else os.environ.get(BASE_URL_ENV)
+    addresses.append((custom, DEFAULT_ORIGIN))
+    if words[:1] != ["defend"]:
         addresses.append((os.environ.get("SIWA_BROKER"), siwa.BROKER))
     return next(
         (named for named, usual in addresses if named and not same_origin(named, usual)), None
@@ -309,8 +288,6 @@ def run() -> None:
         code = main()
         sys.stdout.flush()
     except BrokenPipeError:
-        # A reader closed its pipe, as `| head` does; nothing more can reach that one, and the
-        # other still gets what is waiting for it.
         for stream in (sys.stdout, sys.stderr):
             try:
                 stream.flush()

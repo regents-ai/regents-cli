@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import select
+import sys
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import Any
@@ -269,3 +271,45 @@ def _payment_required(
         exit_code=EXIT_FAILED,
         fields={**body, **fields, "payment_required": response.headers["payment-required"]},
     )
+
+
+def read_stdin_optional(timeout_ms: int) -> Any | None:
+    """Read JSON from stdin if data is already piped, or None when stdin is a TTY or empty."""
+    _ = timeout_ms
+    if sys.stdin.isatty():
+        return None
+    try:
+        ready, _, _ = select.select([sys.stdin], [], [], 0.0)
+    except (OSError, ValueError):
+        return None
+    if not ready:
+        return None
+    try:
+        raw = sys.stdin.read().strip()
+    except OSError:
+        return None
+    if not raw:
+        return None
+    try:
+        return json.loads(raw, parse_constant=_not_json)
+    except (ValueError, RecursionError) as error:
+        raise UsageError(f"stdin is not valid JSON: {error}") from None
+
+
+def read_stdin(timeout_ms: int) -> Any:
+    """Read a required JSON value from stdin."""
+    if sys.stdin.isatty():
+        raise UsageError("Expected JSON on stdin.")
+    try:
+        ready, _, _ = select.select([sys.stdin], [], [], timeout_ms / 1000)
+    except (OSError, ValueError):
+        ready = [sys.stdin]
+    if not ready:
+        raise UsageError("Expected a JSON payload on stdin, got empty input.")
+    raw = sys.stdin.read().strip()
+    if not raw:
+        raise UsageError("Expected a JSON payload on stdin, got empty input.")
+    try:
+        return json.loads(raw, parse_constant=_not_json)
+    except (ValueError, RecursionError) as error:
+        raise UsageError(f"stdin is not valid JSON: {error}") from None

@@ -24,12 +24,12 @@ from typing import Any, Final
 
 import httpx
 
-from regents_cli.techtree.canonical import canonical_json_bytes, sha256_digest_bytes
-from regents_cli.techtree.release.document import parse_release_core, render_document
-from regents_cli.techtree.release.models import ReleaseCore
+from regents_techtree.canonical import canonical_json_bytes, sha256_digest_bytes
+from regents_techtree.release.document import parse_release_core, render_document
+from regents_techtree.release.models import ReleaseCore
 
 ROOT: Final = Path(__file__).resolve().parents[2]
-RESOURCES: Final = "src/regents_cli/techtree/resources"
+RESOURCES: Final = "packages/regents-techtree/src/regents_techtree/resources"
 CHECKSUMS_SCHEMA: Final = "techtree.release-checksums.v2"
 REVISION_LENGTH: Final = 40
 

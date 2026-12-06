@@ -15,17 +15,21 @@ import tomllib
 from pathlib import Path
 from typing import Final
 
-from regents_cli.techtree.release.checks import local_release_facts
-from regents_cli.techtree.release.document import (
+from regents_techtree.release.checks import local_release_facts
+from regents_techtree.release.document import (
     RELEASE_CORE_FILENAME,
     document_digest,
     render_release_core,
 )
-from regents_cli.techtree.release.models import RELEASE_CORE_SCHEMA_VERSION, ReleaseCore
+from regents_techtree.release.models import RELEASE_CORE_SCHEMA_VERSION, ReleaseCore
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 INPUTS: Final = Path(__file__).resolve().parent / "release-inputs.json"
-SHIPPED: Final = ROOT / "src/regents_cli/techtree/resources/release" / RELEASE_CORE_FILENAME
+SHIPPED: Final = (
+    ROOT
+    / "packages/regents-techtree/src/regents_techtree/resources/release"
+    / RELEASE_CORE_FILENAME
+)
 
 
 def pyproject_version() -> str:

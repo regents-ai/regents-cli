@@ -8,6 +8,10 @@ resolution-markers = [
 ]
 
 [manifest]
+members = [
+    "regents-cli",
+    "regents-techtree",
+]
 build-constraints = [
     { name = "packaging", specifier = "==26.3" },
     { name = "pathspec", specifier = "==1.1.1" },
@@ -878,6 +882,15 @@ wheels = [
 ]
 
 [[package]]
+name = "iniconfig"
+version = "2.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2ff1cd706c7f3eeb9b62144bf60f77c9fb9ff2fb26bd3/iniconfig-2.3.1.tar.gz", hash = "sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960", size = 21209, upload-time = "2026-10-06T22:48:38.076Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
+]
+
+[[package]]
 name = "jsonschema"
 version = "4.26.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1411,6 +1424,22 @@ crypto = [
 ]
 
 [[package]]
+name = "pytest"
+version = "8.4.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "iniconfig" },
+    { name = "packaging" },
+    { name = "pluggy" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a3/5c/00a0e072241553e1a7496d638deababa67c5058571567b92a7eaa258397c/pytest-8.4.2.tar.gz", hash = "sha256:86c0d0b93306b961d58d62a4db4879f27fe25513d4b969df351abdddb3c30e01", size = 1519618, upload-time = "2025-09-04T14:34:22.711Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a8/a4/20da314d277121d6534b3a980b29035dcd51e6744bd79075a6ce8fa4eb8d/pytest-8.4.2-py3-none-any.whl", hash = "sha256:872f880de3fc3a5bdc88a11b39c9710c3497a547cfa9320bc3c5e62fbf272e79", size = 365750, upload-time = "2025-09-04T14:34:20.226Z" },
+]
+
+[[package]]
 name = "python-multipart"
 version = "0.0.33"
 source = { registry = "https://pypi.org/simple" }
@@ -1500,7 +1529,7 @@ wheels = [
 
 [[package]]
 name = "regents-cli"
-version = "1.16.0"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -1509,12 +1538,9 @@ dependencies = [
     { name = "eth-account" },
     { name = "eth-keys" },
     { name = "eth-utils" },
-    { name = "filelock" },
     { name = "httpx", extra = ["socks"] },
     { name = "markdown-it-py" },
     { name = "pydantic" },
-    { name = "pyjwt", extra = ["crypto"] },
-    { name = "pyyaml" },
     { name = "rfc8785" },
     { name = "rich" },
     { name = "rich-click" },
@@ -1526,19 +1552,20 @@ browser = [
     { name = "mcp" },
     { name = "playwright" },
 ]
-check = [
-    { name = "jsonschema" },
-]
 mcp = [
     { name = "anyio" },
     { name = "httpx2" },
     { name = "mcp" },
     { name = "mcp-types" },
 ]
+techtree = [
+    { name = "regents-techtree" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "anyio" },
+    { name = "filelock" },
     { name = "hatchling" },
     { name = "httpx2" },
     { name = "jsonschema" },
@@ -1546,6 +1573,9 @@ dev = [
     { name = "mcp-types" },
     { name = "mypy" },
     { name = "playwright" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "pytest" },
+    { name = "pyyaml" },
     { name = "ruff" },
     { name = "types-jsonschema" },
     { name = "types-pyyaml" },
@@ -1560,28 +1590,26 @@ requires-dist = [
     { name = "eth-account", specifier = ">=0.13,<1" },
     { name = "eth-keys", specifier = ">=0.8,<1" },
     { name = "eth-utils", specifier = ">=6,<7" },
-    { name = "filelock", specifier = ">=4.2.7,<5" },
     { name = "httpx", extras = ["socks"], specifier = ">=0.28,<1" },
     { name = "httpx2", marker = "extra == 'mcp'", specifier = ">=2.16,<3" },
     { name = "jsonschema", marker = "extra == 'browser'", specifier = ">=4.25,<5" },
-    { name = "jsonschema", marker = "extra == 'check'", specifier = ">=4.25,<5" },
     { name = "markdown-it-py", specifier = ">=4,<5" },
     { name = "mcp", marker = "extra == 'browser'", specifier = ">=2.3,<3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "mcp-types", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.64.1,<1.65" },
     { name = "pydantic", specifier = ">=2.14.2,<3" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
-    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "regents-techtree", marker = "extra == 'techtree'", editable = "packages/regents-techtree" },
     { name = "rfc8785", specifier = ">=0.1,<1" },
     { name = "rich", specifier = ">=14,<16" },
     { name = "rich-click", specifier = ">=1.9.9,<2" },
 ]
-provides-extras = ["check", "mcp", "browser"]
+provides-extras = ["mcp", "browser", "techtree"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "anyio", specifier = ">=4.16,<5" },
+    { name = "filelock", specifier = ">=4.2.7,<5" },
     { name = "hatchling", specifier = ">=1.33,<2" },
     { name = "httpx2", specifier = ">=2.16,<3" },
     { name = "jsonschema", specifier = ">=4.25,<5" },
@@ -1589,9 +1617,35 @@ dev = [
     { name = "mcp-types", specifier = ">=2.3,<3" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "playwright", specifier = ">=1.64.1,<1.65" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
+    { name = "pytest", specifier = ">=8.3,<9" },
+    { name = "pyyaml", specifier = ">=6,<7" },
     { name = "ruff", specifier = ">=0.17.3,<1" },
     { name = "types-jsonschema", specifier = ">=4.25,<5" },
     { name = "types-pyyaml", specifier = ">=6,<7" },
+]
+
+[[package]]
+name = "regents-techtree"
+version = "2.0.0"
+source = { editable = "packages/regents-techtree" }
+dependencies = [
+    { name = "filelock" },
+    { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "pyyaml" },
+    { name = "regents-cli" },
+    { name = "rfc8785" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "filelock", specifier = ">=4.2.7,<5" },
+    { name = "pydantic", specifier = ">=2.14.2,<3" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "regents-cli", editable = "." },
+    { name = "rfc8785", specifier = ">=0.1,<1" },
 ]
 
 [[package]]

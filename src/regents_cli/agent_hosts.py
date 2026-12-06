@@ -1,7 +1,9 @@
-"""The two commands an agent host runs as local MCP servers: `regents browser` for a site's pages
-and their WebMCP tools, and `regents mcp` for the site's hosted MCP server. Both are signed with
-this machine's agent key. The MCP SDK and Playwright load only when one of them runs, so every
-other command starts as fast as before.
+"""Local MCP server bridges for agent hosts: `regents mcp` and `regents browser`.
+
+- `regents mcp [--scope ...]`: stdio-to-Streamable-HTTP bridge that signs requests with this
+  machine's SIWA agent key and targets `/mcp` (unified) or any product scope `/mcp/<scope>`.
+- `regents browser`: sandboxed Chromium WebMCP host backed by live capability manifests fetched
+  from `https://regents.sh` (zero stale bundled manifests).
 """
 
 from __future__ import annotations
@@ -15,133 +17,123 @@ import click
 
 from regents_cli import siwa
 from regents_cli.errors import CommandError
-from regents_cli.http import Request, base_address
+from regents_cli.http import Request
 from regents_cli.next_steps import human
-from regents_cli.platforms import DEFAULT_TIMEOUT_MS, Platform, canonical_site
+from regents_cli.site import (
+    DEFAULT_SCOPE,
+    DEFAULT_TIMEOUT_MS,
+    MCP_SCOPES,
+    SCOPE_NAMES,
+    SITE,
+    resolve_origin,
+)
 
-#: Installs regents-cli with what `regents browser` and `regents mcp` both need. One line for
-#: both: a later `uv tool install` replaces the extras an earlier one chose.
+#: Installs regents-cli with what `regents browser` and `regents mcp` both need.
 INSTALL = "uv tool install --python 3.14 'regents-cli[browser,mcp]'"
 #: Installs the Chromium `regents browser` drives.
 INSTALL_CHROMIUM = "uvx --from 'playwright==1.64.*' playwright install chromium"
-#: Where a site's hosted MCP server takes messages, under the site's address.
-MCP_PATH = "/mcp"
 
 type Signer = Callable[[Request], Awaitable[dict[str, str]]]
 
 BASE_URL = click.Option(
     ["--base-url"],
-    help="The site's address, such as http://localhost:4000 for a site on this machine.",
+    help="The site's address, such as http://localhost:4000 for local development.",
 )
 
 
-def _site_map(platforms: list[Platform]) -> dict[str, Platform]:
-    """Map each canonical site and unified product alias to its primary platform."""
-    sites: dict[str, Platform] = {}
-    for platform in sorted(platforms, key=lambda p: (0 if p.name == "protocol" else 1, p.name)):
-        sites.setdefault(platform.site, platform)
-        sites.setdefault(platform.name, sites[platform.site])
-    return sites
-
-
-def browser_command(platforms: list[Platform]) -> click.Command:
-    sites = _site_map(platforms)
-    default_site = "regents" if "regents" in sites else sorted(sites)[0]
-
-    public_sites = ", ".join(s for s in sorted(sites) if s != "ash-template")
-
+def browser_command() -> click.Command:
     @click.command(
         "browser",
-        help="A site's pages and the tools each page offers, for your agent host. Add it to your "
-        "agent host as a local MCP server: regents browser (defaults to regents.sh across all "
-        "products, or pass --site <site>). Pages open in a hidden browser of its own with a fresh "
-        "profile, never your own browser, and a signed tool is signed with this machine's agent "
-        "key, once for each call.\n\n"
-        f"Install it, then its Chromium:\n\n\b\n{INSTALL}\n{INSTALL_CHROMIUM}",
+        help="Open regents.sh pages and their WebMCP tools in a sandboxed Chromium for your "
+        "agent host. Signed tools are verified against live capability manifests from regents.sh "
+        "and signed once per call with this machine's agent key.\n\n"
+        f"Install extras and Chromium:\n\n\b\n{INSTALL}\n{INSTALL_CHROMIUM}",
         params=[BASE_URL],
     )
-    @click.option(
-        "--site",
-        default=default_site,
-        show_default=True,
-        metavar="SITE",
-        type=click.Choice(sorted(sites)),
-        callback=lambda _ctx, _param, value: canonical_site(value),
-        help=f"Site ({public_sites}; defaults to regents for unified regents.sh).",
-    )
     @click.option("--show-browser", is_flag=True, help="Show the browser window.")
-    def run(site: str, base_url: str | None, show_browser: bool) -> None:
-        platform = sites[site]
-        origin = base_address(
-            base_url,
-            platform.env_var,
-            platform.base_url,
-            fallback_env_var=platform.fallback_env_var,
-        )
+    @click.option(
+        "--timeout-ms",
+        type=click.IntRange(1, 300_000),
+        default=DEFAULT_TIMEOUT_MS,
+        show_default=True,
+        help="Timeout when loading live capability manifests.",
+    )
+    def run(base_url: str | None, show_browser: bool, timeout_ms: int) -> None:
+        origin = resolve_origin(base_url)
         ready_to_browse()
         from regents_cli import webmcp_host
 
+        manifest = webmcp_host.fetch_live_manifest(origin, timeout_ms=timeout_ms)
         bridge = webmcp_host.Bridge(
             origin=origin,
-            manifest=webmcp_host.browser_tool_manifest(platform, platforms),
-            sign=key_signer(platform.site, origin),
+            manifest=manifest,
+            sign=key_signer(SITE, origin),
         )
         host = webmcp_host.PageHost(bridge=bridge, show=show_browser)
-        webmcp_host.server(platform, host).run("stdio")
+        webmcp_host.server(SITE, host).run("stdio")
 
     return run
 
 
-def mcp_command(platforms: list[Platform]) -> click.Command:
-    sites = _site_map(platforms)
-    default_site = "regents" if "regents" in sites else sorted(sites)[0]
-
-    public_sites = ", ".join(s for s in sorted(sites) if s != "ash-template")
-
+def mcp_command() -> click.Command:
     @click.command(
         "mcp",
-        help="A site's hosted MCP server, for your agent host. Add it to your agent host as a "
-        "local MCP server: regents mcp (defaults to unified regents.sh/mcp covering Protocol, "
-        "Keyfleet, Autolaunch, Patchbay & Techtree, or pass --site <site>). Each message is "
-        "signed with this machine's agent key, so the site knows your agent without a token.\n\n"
-        f"Install it:\n\n\b\n{INSTALL}",
+        help="Bridge a hosted Regents MCP server over stdio for your agent host (Claude Code, "
+        "Codex, Cursor, Antigravity, Hermes). Defaults to unified regents.sh/mcp; pass "
+        "--scope to focus on one product endpoint (docs, autolaunch, keyfleet, patchbay, "
+        "patchbay-public, techtree, workspace).\n\n"
+        f"Install extra:\n\n\b\n{INSTALL}",
         params=[BASE_URL],
     )
     @click.option(
-        "--site",
-        default=default_site,
+        "--scope",
+        default=DEFAULT_SCOPE,
         show_default=True,
-        metavar="SITE",
-        type=click.Choice(sorted(sites)),
-        callback=lambda _ctx, _param, value: canonical_site(value),
-        help=f"Site ({public_sites}; defaults to regents for unified regents.sh/mcp).",
+        type=click.Choice(SCOPE_NAMES),
+        help="Hosted MCP scope to proxy.",
     )
-    def run(site: str, base_url: str | None) -> None:
+    def run(scope: str, base_url: str | None) -> None:
         ready_to_proxy()
         import anyio
 
         from regents_cli import mcp_proxy
 
-        platform = sites[site]
-        origin = base_address(
-            base_url,
-            platform.env_var,
-            platform.base_url,
-            fallback_env_var=platform.fallback_env_var,
-        )
-        siwa.current(platform.site, DEFAULT_TIMEOUT_MS)
-        anyio.run(mcp_proxy.serve, origin + MCP_PATH, key_signer(platform.site, origin))
+        origin = resolve_origin(base_url)
+        chosen = MCP_SCOPES[scope]
+        if chosen.public_list:
+            signer = optional_key_signer(SITE, origin)
+        else:
+            siwa.current(SITE, DEFAULT_TIMEOUT_MS)
+            signer = key_signer(SITE, origin)
+        anyio.run(mcp_proxy.serve, origin + chosen.path, signer)
 
     return run
 
 
 def key_signer(site: str, origin: str) -> Signer:
-    """Signs for `origin`'s host with this machine's agent key and its sign-in to `site`, renewed
-    when due."""
+    """Sign every request for `origin` using this machine's SIWA key and receipt."""
 
     async def sign(request: Request) -> dict[str, str]:
         receipt = await asyncio.to_thread(siwa.current, site, DEFAULT_TIMEOUT_MS)
         return await asyncio.to_thread(siwa.sign, request, receipt, origin)
+
+    return sign
+
+
+def optional_key_signer(site: str, origin: str) -> Signer:
+    """Sign requests when a local SIWA receipt and key exist; otherwise send unsigned."""
+
+    async def sign(request: Request) -> dict[str, str]:
+        def _maybe_sign() -> dict[str, str]:
+            receipt = siwa.load_receipt(site)
+            key = siwa.load_key()
+            if receipt is None or key is None or not receipt.signed_by(key):
+                return {}
+            if not receipt.fresh(siwa.RENEW_MARGIN_SECONDS):
+                receipt = siwa.sign_in_with_key(site, key, DEFAULT_TIMEOUT_MS)
+            return siwa.sign(request, receipt, origin)
+
+        return await asyncio.to_thread(_maybe_sign)
 
     return sign
 

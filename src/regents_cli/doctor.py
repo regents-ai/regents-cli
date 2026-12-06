@@ -1,42 +1,51 @@
-"""`regents <site> doctor`: the same checks for every site, read from its description.
+"""`regents doctor`: inspect local machine readiness and live `regents.sh` health in one run.
 
-The site answers at all; each public read that needs no input answers; this regents is the
-release the site names in its /capabilities.json, or newer; and, for a site with signed commands,
-the sign-in on this machine is one the sign-in server accepts. No sign-in yet is not a failure:
-only signed commands need one, and an older regents still runs every command it carries.
-
-`regents doctor` runs the same checks for every site. Each check's row says, when it failed,
-what kind of failure it is, read from the error's code and the site's status.
+Checks this machine (CLI release, Python version, SIWA key, PQ ML-DSA-65 readiness, optional
+`regents mcp` / `regents browser` extras, and installed plugins) and the live site
+(`/api/v1/health`, `/capabilities.json`, `/mcp/server-card`, SIWA sign-in confirmation without
+prompting Touch ID on locked keys, and pairing via `GET /api/agents/v1/whoami`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from functools import partial
-from importlib.metadata import version
+from collections.abc import Callable
+from importlib.metadata import entry_points, version
+from platform import python_version
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import click
 
-from regents_cli import output, siwa
+from regents_cli import account_cmds, auth, mcp_client, output, passkey, pqc, siwa
+from regents_cli.agent_hosts import INSTALL, INSTALL_CHROMIUM, ready_to_browse, ready_to_proxy
 from regents_cli.errors import EXIT_AUTH, EXIT_UNREACHABLE, CommandError
-from regents_cli.http import Request, base_address, respond, same_origin, send
-from regents_cli.next_steps import Step, done, elsewhere, human, patchbay, run, search, sign_in
-from regents_cli.platforms import DEFAULT_TIMEOUT_MS, Command, Platform
+from regents_cli.http import Request, same_origin, send
+from regents_cli.next_steps import (
+    Step,
+    account_menu,
+    done,
+    elsewhere,
+    human,
+    pair_first,
+    patchbay,
+    run,
+    search,
+    sign_in,
+)
+from regents_cli.site import DEFAULT_ORIGIN, DEFAULT_TIMEOUT_MS, SITE, resolve_origin
 
-#: What a failed check is: the site could not be reached (network), the sign-in is missing,
-#: run out or refused (sign_in), no person's account is paired with the agent, or its person has
-#: not signed in on the site yet (pairing), the site refused this agent (permission), the site
-#: serves nothing at the address (address), the site answered with its own error (site), or
-#: something on this machine needs installing or fixing (machine).
 type Kind = Literal["network", "sign_in", "pairing", "permission", "address", "site", "machine"]
 
 SIGN_IN = "sign-in"
-#: A sign-in check that failed on a file on this machine: signing in again meets the same file.
+AGENT_KEY = "agent key"
+LOCKED = "locked"
+NOT_SIGNED_IN = "not_signed_in"
+ACCEPTED = "accepted"
+UNCHECKED = "unchecked"
+RELEASE = "regents version"
+BEHIND = "update_available"
+
 KEY_FILE_PROBLEMS = ("unsafe_file", "bad_key_file", "unreadable_file")
-#: Failures this machine causes, which only fixing something here clears: a file the key or a
-#: sign-in is kept in, a part of regents not installed, or the program that signs with the key.
 MACHINE_PROBLEMS = frozenset(
     {
         *KEY_FILE_PROBLEMS,
@@ -49,173 +58,80 @@ MACHINE_PROBLEMS = frozenset(
     }
 )
 PAIRING_PROBLEMS = frozenset({"agent_not_paired", "person_not_here"})
-NOT_SIGNED_IN = "not_signed_in"
-ACCEPTED = "accepted"
-#: A sign-in made by a key that can't sign now without its person: it was left unchecked.
-UNCHECKED = "unchecked"
-RELEASE = "regents version"
-BEHIND = "update_available"
+ORDER: tuple[Kind, ...] = ("address", "sign_in", "pairing", "permission", "network", "site")
 
 
-def doctor_command(platform: Platform) -> click.Command:
-    def run(as_json: bool, base_url: str | None, timeout_ms: int) -> None:
-        base = base_address(
-            base_url,
-            platform.env_var,
-            platform.base_url,
-            fallback_env_var=platform.fallback_env_var,
-        )
-        checks = site_checks(platform, base, timeout_ms, may_sign=True)
+def doctor_command() -> click.Command:
+    @click.command(
+        "doctor",
+        help="Check this machine and live regents.sh in one read-only run: agent key, PQ support, "
+        "MCP/browser extras, installed plugins, live health, /mcp/server-card, sign-in, and "
+        "account pairing. Never opens a Touch ID prompt for a locked key.",
+    )
+    @click.option("--base-url", help="Override site origin (also REGENTS_BASE_URL).")
+    @click.option("--json", "as_json", is_flag=True, help="Print machine-readable JSON.")
+    @click.option(
+        "--timeout-ms",
+        type=click.IntRange(1, 300_000),
+        default=DEFAULT_TIMEOUT_MS,
+        show_default=True,
+        help="Timeout per network check in milliseconds.",
+    )
+    def doctor(base_url: str | None, as_json: bool, timeout_ms: int) -> None:
+        origin = resolve_origin(base_url)
+        key = check(AGENT_KEY, agent_key)
+        machine = [
+            key,
+            check("post-quantum ML-DSA-65", pq_ready),
+            check("regents mcp", mcp_ready),
+            check("regents browser", browser_ready),
+            check("plugins", installed_plugins),
+        ]
+        may_sign = key["ok"] and key["code"] != LOCKED
+        site_rows = site_checks(origin, timeout_ms, may_sign=may_sign)
         found: dict[str, Any] = {
-            "site": platform.site,
-            "product": platform.name,
-            "base_url": base,
-            "checks": checks,
+            "regents": version("regents-cli"),
+            "python": python_version(),
+            "base_url": origin,
+            "machine": machine,
+            "checks": site_rows,
         }
-        failed = [c for c in checks if not c["ok"]]
+        rows = [*machine, *site_rows]
+        failed = [row for row in rows if not row["ok"]]
         if failed:
-            message = f"{len(failed)} of {len(checks)} checks failed."
-            again = ["regents", platform.name, "doctor"]
+            again = ["regents", "doctor"]
             again += ["--base-url", base_url] if base_url else []
             again += ["--json"] if as_json else []
             raise CommandError(
                 "doctor_found_problems",
-                message,
-                next_steps=[*updates(checks), *repairs(platform, base, failed, again)],
+                f"{len(failed)} of {len(rows)} checks failed.",
+                next_steps=[*updates(rows)[:1], *first_fix(machine, site_rows, origin, again)],
                 **found,
             )
-        output.emit(found, as_json=as_json, next_steps=held(platform.site, checks))
+        output.emit(found, as_json=as_json, next_steps=[*updates(rows)[:1], *all_held(rows)])
 
-    return click.Command(
-        "doctor",
-        callback=run,
-        params=[
-            click.Option(["--json", "as_json"], is_flag=True, help="Print the answer as JSON."),
-            click.Option(
-                ["--base-url"],
-                help=(
-                    f"The site's address; also {platform.env_var} or {platform.fallback_env_var}."
-                    if platform.fallback_env_var
-                    else f"The site's address; also {platform.env_var}."
-                ),
-            ),
-            click.Option(
-                ["--timeout-ms"],
-                type=click.IntRange(1, 300_000),
-                default=DEFAULT_TIMEOUT_MS,
-                show_default=True,
-                help="How long to wait for each answer.",
-            ),
-        ],
-        help="Check that the site answers, that its public reads answer, and that your "
-        "sign-in is good, if you have signed in.",
-    )
+    return doctor
 
 
-def site_checks(
-    platform: Platform,
-    base: str,
-    timeout_ms: int,
-    *,
-    may_sign: bool,
-    include_shared: bool = True,
-) -> list[dict[str, Any]]:
-    """The site at `base` answers, its public reads that need no input answer, this regents is
-    the release it names or newer, and, for a site with signed commands, the sign-in to it holds.
-    Signing checks the sign-in only when `may_sign`; otherwise the sign-in is left unchecked."""
-    checks: list[dict[str, Any]] = []
-    if include_shared:
-        checks.append(check("site answers", lambda: site_answers(base, timeout_ms)))
-    checks += [
-        check(" ".join(c.words), partial(read_answers, platform.name, base, c, timeout_ms))
-        for c in platform.commands
-        if needs_nothing(c)
+def site_checks(origin: str, timeout_ms: int, *, may_sign: bool) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = [
+        check("site health", lambda: health_answers(origin, timeout_ms)),
+        check("hosted MCP", lambda: mcp_client.mcp_reachable(origin, timeout_ms)),
     ]
-    if include_shared:
-        named = release_named(base, timeout_ms)
-        if named is not None:
-            host = urlsplit(base).netloc
-            checks.append(check(RELEASE, lambda: release_current(host, named)))
-        if any(c.signed for c in platform.commands):
-            checks.append(
-                check(
-                    SIGN_IN,
-                    lambda: sign_in_good(platform.site, base, timeout_ms, may_sign=may_sign),
-                )
-            )
+    named = release_named(origin, timeout_ms)
+    if named is not None:
+        host = urlsplit(origin).netloc
+        checks.append(check(RELEASE, lambda: release_current(host, named)))
+    sign_row = check(SIGN_IN, lambda: sign_in_good(SITE, origin, timeout_ms, may_sign=may_sign))
+    checks.append(sign_row)
+    if sign_row["ok"] and sign_row["code"] == ACCEPTED:
+        checks.append(check("pairing", lambda: paired(origin, timeout_ms)))
     return checks
 
 
-def repairs(
-    platform: Platform, base: str, failed: list[dict[str, Any]], again: list[str]
-) -> list[Step]:
-    """Sign in again for a failed sign-in, or fix the file it could not use; report a site that
-    failed its own checks."""
-    steps: list[Step] = []
-    for failure in (c for c in failed if c["check"] == SIGN_IN):
-        key_file = failure["code"] in KEY_FILE_PROBLEMS
-        steps.append(human(failure["detail"]) if key_file else sign_in(platform.site))
-    broken = [c for c in failed if c["check"] != SIGN_IN]
-    steps.append(run(again, "Then check again."))
-    if broken:
-        detail = "; ".join(f"{c['check']}: {c['code']}: {c['detail']}" for c in broken)
-        words = (platform.name, "doctor")
-        steps += reported(platform, base, words, "doctor_found_problems", detail)
-    return steps
-
-
-def reported(
-    platform: Platform, base: str, words: Sequence[str], code: str, detail: str
-) -> list[Step]:
-    """Search Patchbay (regents.sh/patchbay) about a site that failed its checks, then report it
-    there; a person is told instead when Patchbay itself failed, or the checks ran against another
-    address."""
-    if not same_origin(base, platform.base_url):
-        return [elsewhere(base, detail)]
-    if platform.name == "patchbay":
-        return [human(f"If Patchbay keeps failing its checks, tell your person: {detail}")]
-    return [search(platform.host, None), patchbay(platform.host, words, code, detail, None)]
-
-
-def updates(checks: list[dict[str, Any]]) -> list[Step]:
-    """Ask for a newer regents when the site names one, whatever else the checks found."""
-    return [
-        human(f"Ask your person to update regents: uv tool upgrade regents-cli. {c['detail']}")
-        for c in checks
-        if c["code"] == BEHIND
-    ]
-
-
-def held(site: str, checks: list[dict[str, Any]]) -> list[Step]:
-    behind = updates(checks)
-    if not any(c["code"] == NOT_SIGNED_IN for c in checks):
-        return [*behind, done("Every check held; nothing more to run.")]
-    return [
-        *behind,
-        done("The site and its public reads answer; nothing more to run for those."),
-        run(
-            ("regents", "auth", "login", "--site", site),
-            f"For a signed command, ask your person first, then sign in to {site}.",
-        ),
-    ]
-
-
-def needs_nothing(command: Command) -> bool:
-    return (
-        command.authority == "public"
-        and command.effect == "read"
-        and command.method == "GET"
-        and not command.arguments
-        and not command.required_one_of
-        and not any(flag.required for flag in command.flags)
-    )
-
-
-def check(name: str, run: Callable[[], tuple[str, str]]) -> dict[str, Any]:
-    """One check's row: its code (the error's, when it failed), the kind of failure, and what
-    it found."""
+def check(name: str, fn: Callable[[], tuple[str, str]]) -> dict[str, Any]:
     try:
-        code, detail = run()
+        code, detail = fn()
         return {"check": name, "ok": True, "code": code, "kind": None, "detail": detail}
     except CommandError as error:
         return {
@@ -228,7 +144,6 @@ def check(name: str, run: Callable[[], tuple[str, str]]) -> dict[str, Any]:
 
 
 def kind_of(error: CommandError) -> Kind:
-    """A failure's kind, from its code and, for a refusal, the status it came with."""
     if error.code in MACHINE_PROBLEMS:
         return "machine"
     if error.code in PAIRING_PROBLEMS:
@@ -244,36 +159,70 @@ def kind_of(error: CommandError) -> Kind:
     return "site"
 
 
-def site_answers(base: str, timeout_ms: int) -> tuple[str, str]:
-    response = respond(base, Request("GET", "/", headers={"accept": "*/*"}), timeout_ms)
-    return "answered", f"{base} answered {response.status_code}."
+def agent_key() -> tuple[str, str]:
+    key = siwa.load_key()
+    if key is None:
+        return "no_key", f"No agent key in {siwa.home()} yet; the first sign-in makes one."
+    if key.signer is not None:
+        return "signer", f"{key.address}, signed for by your own wallet's signing command."
+    if key.locked is None:
+        return "on_file", f"{key.address}, kept in {siwa.key_file()}."
+    if passkey.helper_running(key.address):
+        return "unlocked", f"{key.address}, locked with a passkey and open until restart."
+    return LOCKED, (
+        f"{key.address}, locked with a passkey: signing waits for Touch ID, so sign-in was "
+        "not checked."
+    )
 
 
-#: Public reads behind an optional site feature gate where 404 `not_found` means turned off.
-GATED_PUBLIC_READS: frozenset[tuple[str, str]] = frozenset({("patchbay", "offers list")})
+def pq_ready() -> tuple[str, str]:
+    supported = pqc.runtime_supported()
+    local_pq = pqc.load_pq_key()
+    if not supported:
+        return "unsupported", "Python cryptography build does not expose native ML-DSA-65."
+    if local_pq is None:
+        return (
+            "runtime_ready",
+            "Native ML-DSA-65 supported (run `regents auth pq-enroll` to provision).",
+        )
+    return "present", f"Local ML-DSA-65 key ready ({local_pq.pq_key_id[:24]}...)."
 
 
-def read_answers(
-    platform_name: str, base: str, command: Command, timeout_ms: int
-) -> tuple[str, str]:
+def mcp_ready() -> tuple[str, str]:
     try:
-        send(base, Request(command.method, command.path), timeout_ms)
-    except CommandError as error:
-        if (
-            (platform_name, " ".join(command.words)) in GATED_PUBLIC_READS
-            and error.code == "not_found"
-            and error.fields.get("status") == 404
-        ):
-            return "not_enabled", f"{command.method} {command.path} is currently turned off."
-        raise
-    return "answered", f"{command.method} {command.path} answered."
+        ready_to_proxy()
+    except CommandError:
+        return "optional_missing", "Optional extra not installed (needed only for `regents mcp`)."
+    return "installed", "regents mcp stdio bridge ready."
 
 
-def release_named(base: str, timeout_ms: int) -> str | None:
-    """The regents-cli release the site's /capabilities.json names (`cli.release`), or None
-    when it names none or can't be read: that is no fault of the site's commands."""
+def browser_ready() -> tuple[str, str]:
     try:
-        answered = send(base, Request("GET", "/capabilities.json"), timeout_ms)
+        ready_to_browse()
+    except CommandError:
+        return (
+            "optional_missing",
+            "Optional extra not installed (needed only for `regents browser`).",
+        )
+    return "installed", "regents browser + Chromium ready."
+
+
+def installed_plugins() -> tuple[str, str]:
+    eps = sorted(ep.name for ep in entry_points(group="regents_cli.plugins"))
+    if not eps:
+        return "none", "No optional plugins installed (all hosted tools work via `regents tools`)."
+    return "loaded", f"Loaded plugins: {', '.join(eps)}."
+
+
+def health_answers(origin: str, timeout_ms: int) -> tuple[str, str]:
+    body = send(origin, Request("GET", "/api/v1/health"), timeout_ms)
+    status = body.get("status", "ok")
+    return "answered", f"{origin}/api/v1/health answered ({status})."
+
+
+def release_named(origin: str, timeout_ms: int) -> str | None:
+    try:
+        answered = send(origin, Request("GET", "/capabilities.json"), timeout_ms)
     except CommandError:
         return None
     cli = answered.get("cli")
@@ -284,48 +233,121 @@ def release_named(base: str, timeout_ms: int) -> str | None:
 def release_current(host: str, named: str) -> tuple[str, str]:
     installed = version("regents-cli")
     mine = numbered(installed)
-    # A build with no release number, such as one from a checkout, is never told to update.
     if mine is not None and (numbered(named) or ()) > mine:
         return BEHIND, f"{host} names regents-cli {named}; this is {installed}."
     return "current", f"{host} names regents-cli {named}; this is {installed}."
 
 
 def numbered(release: str) -> tuple[int, ...] | None:
-    """1.10.20 as (1, 10, 20); anything else is no release to compare."""
     parts = release.split(".")
     return tuple(int(p) for p in parts) if all(p.isdigit() for p in parts) else None
 
 
-def sign_in_good(site: str, base: str, timeout_ms: int, *, may_sign: bool) -> tuple[str, str]:
+def sign_in_good(site: str, origin: str, timeout_ms: int, *, may_sign: bool) -> tuple[str, str]:
     key = siwa.load_key()
     kept = siwa.load_receipt(site)
     if kept is None:
-        return NOT_SIGNED_IN, "Not signed in yet; needed only for signed commands."
+        return NOT_SIGNED_IN, "Not signed in yet; public MCP scopes work without signing in."
     if not may_sign and key is not None and kept.signed_by(key):
         return UNCHECKED, (
-            f"Signed in as {kept.address} until {kept.receipt_expires_at}; not checked, since "
-            "signing with the agent key now waits for your person."
+            f"Signed in as {kept.address} until {kept.receipt_expires_at}; not checked while "
+            "the passkey is locked."
         )
     receipt = siwa.current(site, timeout_ms)
     if key is None or not receipt.signed_by(key):
         return "own_key", (
-            f"Signed in with your own key as {receipt.address} until "
-            f"{receipt.receipt_expires_at}; only that key can sign a request to check it further."
+            f"Signed in with an outside wallet as {receipt.address} until "
+            f"{receipt.receipt_expires_at}."
         )
-    siwa.signs_for(site, base, timeout_ms)
-    told = siwa.confirm(site, receipt, base, timeout_ms)
+    siwa.signs_for(site, origin, timeout_ms)
+    told = siwa.confirm(site, receipt, origin, timeout_ms)
     listing, person = told["agentRegistration"], told["agentBook"]
-    listed = (
-        f"listed in the agent registry at {listing['registryUrl']}"
-        if listing
-        else "not listed in the agent registry (optional: regents auth register)"
-    )
-    vouched = (
-        f"its World ID person is {person['humanId']}"
-        if person
-        else "it has accepted no World ID person (optional: regents auth accept-world-id)"
-    )
+    listed = f"registered at {listing['registryUrl']}" if listing else "not in ERC-8004 registry"
+    vouched = f"World ID {person['humanId']}" if person else "no World ID accepted"
     return ACCEPTED, (
-        f"The sign-in server accepts {receipt.address} until {receipt.receipt_expires_at}; "
-        f"it is {listed}, and {vouched}."
+        f"Accepted {receipt.address} until {receipt.receipt_expires_at} ({listed}; {vouched})."
     )
+
+
+def paired(origin: str, timeout_ms: int) -> tuple[str, str]:
+    host = urlsplit(origin).netloc
+    told = auth.pairing_status(origin, timeout_ms)
+    if account_cmds.is_unpaired(told):
+        raise CommandError(
+            "agent_not_paired", f"No person's account is paired with this agent on {host}."
+        )
+    if told.get("status") == "person_not_here":
+        raise CommandError(
+            "person_not_here", f"Paired, but your person has not signed in on {host} yet."
+        )
+    return "paired", f"Paired with a person's account on {host}."
+
+
+def updates(checks: list[dict[str, Any]]) -> list[Step]:
+    return [
+        human(f"Ask your person to update regents: uv tool upgrade regents-cli. {c['detail']}")
+        for c in checks
+        if c["code"] == BEHIND
+    ]
+
+
+def first_fix(
+    machine: list[dict[str, Any]], site_rows: list[dict[str, Any]], origin: str, again: list[str]
+) -> list[Step]:
+    here = [row for row in machine if not row["ok"]]
+    here += [row for row in site_rows if not row["ok"] and row["kind"] == "machine"]
+    if here:
+        row = here[0]
+        step = (
+            human(f"Install optional extras with {INSTALL} and {INSTALL_CHROMIUM}.")
+            if row["code"] == "installation_incomplete"
+            else human(f"Ask your person to fix this on this machine: {row['detail']}")
+        )
+        return [step, run(again, "Then check again.")]
+    failed = [row for row in site_rows if not row["ok"]]
+    row = min(failed, key=lambda r: ORDER.index(r["kind"]))
+    host = urlsplit(origin).netloc
+    once_more = run(again, "Then check again.")
+    match row["kind"]:
+        case "sign_in":
+            return [sign_in(SITE), once_more]
+        case "pairing" if row["code"] == "person_not_here":
+            return [
+                human(f"Ask your person to sign in on {host} once.", account_menu(host)),
+                once_more,
+            ]
+        case "pairing":
+            return [*pair_first(host), once_more]
+        case "permission":
+            return [human(f"Ask your person about this first: {row['detail']}"), once_more]
+    detail = f"{row['check']}: {row['code']}: {row['detail']}"
+    if not same_origin(origin, DEFAULT_ORIGIN):
+        return [run(again, "Wait a minute, then check again."), elsewhere(origin, detail)]
+    return [
+        run(again, "Wait a minute, then check again."),
+        search(host, None),
+        patchbay(host, ("doctor",), row["code"], detail, None),
+    ]
+
+
+def all_held(rows: list[dict[str, Any]]) -> list[Step]:
+    sign_ins = [row["code"] for row in rows if row["check"] == SIGN_IN]
+    if UNCHECKED in sign_ins:
+        return [
+            done("Every check that needs no signing held."),
+            run(
+                ("regents", "auth", "status"),
+                "Ask your person to confirm Touch ID, then re-run doctor to verify sign-in.",
+            ),
+        ]
+    if sign_ins and all(code == NOT_SIGNED_IN for code in sign_ins):
+        return [
+            done(
+                "Live regents.sh and public MCP tools answer; no sign-in needed for public reads."
+            ),
+            run(
+                ("regents", "auth", "login"),
+                "Sign in to unlock private and paired tools across all products.",
+            ),
+        ]
+    return [done("Every check held; nothing more to run.")]

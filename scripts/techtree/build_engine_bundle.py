@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from regents_cli.techtree.canonical import digest_object, validate_digest
-from regents_cli.techtree.engines.bundle import (
+from regents_techtree.canonical import digest_object, validate_digest
+from regents_techtree.engines.bundle import (
     DESCRIPTOR_FILENAME,
     PACKAGE_MANIFEST_SCHEMA,
     PACKAGES_DIRECTORY,
@@ -26,13 +26,13 @@ from regents_cli.techtree.engines.bundle import (
     engine_bundle_digest,
     enumerate_bundle_files,
 )
-from regents_cli.techtree.errors import VerificationError
-from regents_cli.techtree.fs import atomic_write_json, atomic_write_text
-from regents_cli.techtree.models.base import Digest
-from regents_cli.techtree.models.engine import EngineDescriptor, EnginePackage
+from regents_techtree.errors import VerificationError
+from regents_techtree.fs import atomic_write_json, atomic_write_text
+from regents_techtree.models.base import Digest
+from regents_techtree.models.engine import EngineDescriptor, EnginePackage
 
 ROOT: Final = Path(__file__).resolve().parents[2]
-ENGINES_ROOT: Final = ROOT / "src/regents_cli/techtree/resources/engines"
+ENGINES_ROOT: Final = ROOT / "packages/regents-techtree/src/regents_techtree/resources/engines"
 
 #: An exact commit, never a branch, tag or range.
 VERIFIERS_REPOSITORY: Final = "https://github.com/regents-ai/verifiers"

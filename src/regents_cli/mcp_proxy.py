@@ -218,7 +218,7 @@ async def relay(
 ) -> None:
     """Carry messages between the agent host's streams and the site's MCP endpoint at `url`,
     until the agent host stops sending and the answers still owed have come back, or
-    SETTLE_SECONDS have passed."""
+    SETTLE_SECONDS have elapsed."""
     routing = Routing()
     owed = Owed()
     address = urlsplit(url)
