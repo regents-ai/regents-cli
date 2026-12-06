@@ -50,6 +50,7 @@ COVERED_BY_CLI: dict[str, dict[str, str]] = {
         "techtree_skill": "techtree skills show / techtree skill fetch",
         "techtree_account_project_package": "techtree account project-package",
         "techtree_orders_create": "techtree orders create",
+        "techtree_orders_create_skills_promo": "techtree orders create-skills-promo",
     },
 }
 

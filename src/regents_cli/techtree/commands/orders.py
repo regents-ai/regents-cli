@@ -34,6 +34,7 @@ MAX_UNPACKED_INTAKE_BYTES: Final = 25 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES: Final = 2_000
 _SITE: Final = "regents"
 _ORDERS_PATH: Final = "/api/v1/techtree/account/orders"
+_SKILLS_PROMO_PATH: Final = "/api/v1/techtree/account/orders/skills-promo"
 _LANES: Final = ("skills", "evals", "environments", "models", "forecasting", "model_climb")
 _MODES: Final = ("supervised", "auto")
 _GPUS: Final = ("auto", "L4", "G4", "A100", "H100")
@@ -485,6 +486,99 @@ def create_order(
     output.emit(created, as_json=as_json, next_steps=steps, shown=shown)
 
 
+def create_skills_promo(
+    materials: Path | None,
+    request_id: str | None,
+    phase: str | None,
+    base_url: str | None,
+    timeout_ms: int,
+    as_json: bool,
+) -> None:
+    """Start an at-cost Skills promotion order from `--materials <PATH>` or JSON on stdin."""
+    base = base_address(
+        base_url,
+        "TECHTREE_BASE_URL",
+        site_base(None),
+        fallback_env_var="REGENTS_BASE_URL",
+    )
+    siwa.signs_for(_SITE, base, timeout_ms)
+
+    if phase == "send":
+        signed = _signed_by_caller(base, Request("POST", _SKILLS_PROMO_PATH, body={}), timeout_ms)
+    else:
+        body: dict[str, Any]
+        if materials is not None:
+            raw, _sha, _size = pack_materials(materials)
+            body = {"material_archive_base64": base64.b64encode(raw).decode("ascii")}
+            if request_id is not None:
+                body["request_id"] = request_id
+        else:
+            piped = runner.read_stdin(timeout_ms)
+            if not isinstance(piped, dict) or not isinstance(
+                piped.get("material_archive_base64"), str
+            ):
+                raise UsageError(
+                    "Pass --materials <DIR_OR_TAR_GZ> or pipe "
+                    '{"material_archive_base64": "<b64>", "request_id": "<optional-uuid>"} '
+                    "on stdin."
+                )
+            unknown = sorted(set(piped) - {"material_archive_base64", "request_id"})
+            if unknown:
+                raise UsageError(
+                    "Skills promo stdin accepts ONLY material_archive_base64 and optional "
+                    f"request_id; unexpected: {', '.join(unknown)}."
+                )
+            body = dict(piped)
+            if request_id is not None and "request_id" not in body:
+                body["request_id"] = request_id
+
+        req = Request("POST", _SKILLS_PROMO_PATH, body=body)
+        receipt = siwa.current(_SITE, timeout_ms)
+        if phase == "prepare":
+            ready = runner.prepared(base, req, receipt)
+            shared = [
+                *(["--base-url", base_url] if base_url else []),
+                *(["--json"] if as_json else []),
+            ]
+            again = [
+                "regents",
+                "techtree",
+                "orders",
+                "create-skills-promo",
+                "--phase",
+                "send",
+                *shared,
+            ]
+            output.emit(ready, as_json=as_json, next_steps=[runner.send_signed(ready, again)])
+            return
+        signed = replace(req, headers=siwa.sign(req, receipt, base))
+
+    created = send(base, signed, max(timeout_ms, 60_000))
+    if not isinstance(created, dict):
+        raise CommandError("invalid_response", "The site did not return the created promo order.")
+
+    raw_order = created.get("order")
+    order_obj: dict[str, Any] = raw_order if isinstance(raw_order, dict) else created
+    order_id = str(order_obj.get("id", ""))
+    shared = [*(["--base-url", base_url] if base_url else []), *(["--json"] if as_json else [])]
+    steps: list[Step] = []
+    if order_id:
+        steps.append(
+            run(
+                ["regents", "techtree", "orders", "plan-adoption", order_id, "--help"],
+                "Save your pre-run adoption plan while the owner completes checkout on order_url.",
+            )
+        )
+        steps.append(
+            run(
+                ["regents", "techtree", "orders", "show", order_id, *shared],
+                "Check order payment and delivery status.",
+            )
+        )
+    shown = None if as_json else _render_order(order_obj)
+    output.emit(created, as_json=as_json, next_steps=steps, shown=shown)
+
+
 ORDERS = click.Group(
     "orders",
     help="Request, inspect, and cancel Techtree Uplift Factory orders.",
@@ -579,6 +673,60 @@ ORDERS.add_command(
                 default="sft",
                 show_default=True,
                 help="Default model training mode (sft or rl).",
+            ),
+            click.Option(
+                ["--phase"],
+                type=click.Choice(["prepare", "send"]),
+                default=None,
+                help=(
+                    "For an external SIWA signer: --phase prepare prints the request and message "
+                    'to personal_sign; --phase send reads {"request": ..., "signature": ...} '
+                    "from stdin and sends it."
+                ),
+            ),
+            BASE_URL,
+            click.Option(
+                ["--timeout-ms"],
+                type=click.IntRange(1, 300_000),
+                default=DEFAULT_TIMEOUT_MS,
+                show_default=True,
+                help="How long to wait for the answer.",
+            ),
+            JSON,
+        ],
+    )
+)
+ORDERS.add_command(
+    click.Command(
+        "create-skills-promo",
+        callback=create_skills_promo,
+        help=(
+            "Start an at-cost Techtree Skills promotion order from a local Skill directory or "
+            ".tar.gz (--materials PATH) or base64 JSON on stdin "
+            '({"material_archive_base64": "...", "request_id": "<optional-uuid>"}).\n\n'
+            "Strict archive & case validation rules:\n"
+            "- Archive <= 5 MiB compressed (<= 6,990,508 base64 chars on HTTP/CLI; <= 500,000 "
+            "chars over Hosted /mcp), root or single top-level directory, no symlinks, excluding "
+            ".git, .env*, __MACOSX, and .DS_Store.\n"
+            "- Must include SKILL.md and >= 3 cases/<id>.json files.\n"
+            '- Each cases/<id>.json must contain ONLY {"prompt", "answer", "wrong"} with '
+            "distinct prompts, trimmed answers (no leading/trailing whitespace), and "
+            "wrong != answer.\n\n"
+            "Same as the WebMCP tool techtree_orders_create_skills_promo on regents.sh. "
+            "Card checkout completes on the returned order_url in the owner's browser."
+        ),
+        params=[
+            click.Option(
+                ["--materials"],
+                type=click.Path(exists=True, path_type=Path),
+                help="Local Skill directory (containing SKILL.md and cases/*.json) or .tar.gz "
+                "archive to pack and upload automatically (alternative to piping base64 JSON on "
+                "stdin).",
+            ),
+            click.Option(
+                ["--request-id"],
+                type=runner.UUID,
+                help="Optional client UUID for idempotent retries.",
             ),
             click.Option(
                 ["--phase"],
