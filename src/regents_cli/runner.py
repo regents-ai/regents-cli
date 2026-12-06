@@ -91,7 +91,9 @@ def param_type(spec: Input) -> click.ParamType[Any]:
     if spec.enum is not None:
         return click.Choice(spec.enum)
     if spec.type == "integer":
-        return click.IntRange(spec.minimum, spec.maximum)
+        if spec.minimum is not None or spec.maximum is not None:
+            return click.IntRange(spec.minimum, spec.maximum)
+        return click.INT
     return TYPES.get(spec.type, click.STRING)
 
 
@@ -102,11 +104,20 @@ def flag_option(spec: Input) -> click.Option:
         return click.Option(
             [f"--{spec.name}/--no-{spec.name}", dest], default=None, help=spec.description
         )
+    help_text = spec.description
+    metavar: str | None = None
+    if spec.enum is not None:
+        choices_str = ", ".join(spec.enum)
+        if choices_str not in help_text:
+            help_text = f"{help_text.rstrip()} Choices: {choices_str}."
+        if len("|".join(spec.enum)) > 32:
+            metavar = "VALUE"
     return click.Option(
         [f"--{spec.name}", dest],
         type=param_type(spec),
         required=spec.required,
-        help=spec.description,
+        metavar=metavar,
+        help=help_text,
     )
 
 
@@ -483,7 +494,7 @@ def example(platform: Platform, command: Command) -> str:
         for f in fields
     )
     names = [w if not w.startswith("<") else w[1:-1].upper() for w in command.words]
-    if tuple(command.words[-2:]) == ("agents", "pair") or any(f.field == "code" for f in fields):
+    if tuple(command.words[-2:]) == PAIR:
         return (
             f"regents {platform.name} {' '.join(names)} < ~/pair.json && rm ~/pair.json  "
             f"# write {{{piped}}} via your file tool, never in shell history"
