@@ -21,6 +21,7 @@ from regents_cli.defend.recipes import (
     check_cbom_p0_broken_primitives,
     check_container_nonroot_runtime,
     check_dockerfile_openssl35_pqc_runtime,
+    check_fail_closed_persistence_and_shield,
     check_rustls_pq_kex_preference,
     check_tls_minimum_v13_config,
 )
@@ -208,7 +209,7 @@ def _run_apply_reproduce_cycle(
 
 
 def test_all_defense_recipes_and_clean_reproduction() -> None:
-    assert len(RECIPES) == 5
+    assert len(RECIPES) == 6
 
     # 1. container-nonroot-runtime
     docker_nonroot_before = (
@@ -296,6 +297,32 @@ def test_all_defense_recipes_and_clean_reproduction() -> None:
     assert chk_p0_fail.status == "fail" and chk_p0_fail.findings == 1
     assert "SHA-1" in chk_p0_fail.summary and "MD5" not in chk_p0_fail.summary
     assert check_cbom_p0_broken_primitives(py_fixed).status == "pass"
+
+    # 6. fail-closed-persistence-and-shield (audit-only)
+    swift_journal_bad = (
+        "public struct Journal {\n"
+        "    public func load() -> Snapshot {\n"
+        "        guard let data = try? Data(contentsOf: file),\n"
+        "            let decoded = try? JSONDecoder().decode(Snapshot.self, from: data)\n"
+        "        else { return .empty }\n"
+        "        return decoded\n"
+        "    }\n"
+        "    public func save(_ s: Snapshot) {\n"
+        "        bounded.pendingCCTPBurns = Array(bounded.pendingCCTPBurns.prefix(10))\n"
+        "    }\n"
+        "}\n"
+    )
+    swift_journal_fixed = (
+        "public struct Journal {\n"
+        "    public func load() -> Snapshot { loadChecked().snapshot }\n"
+        "    private static func ensureQuarantinedCorruptBytes(\n"
+        "        _ d: Data, beside f: URL\n"
+        "    ) -> URL? { nil }\n"
+        "}\n"
+    )
+    chk_fc_fail = check_fail_closed_persistence_and_shield(swift_journal_bad)
+    assert chk_fc_fail.status == "fail" and chk_fc_fail.findings == 2
+    assert check_fail_closed_persistence_and_shield(swift_journal_fixed).status == "pass"
 
     # End-to-end CLI clean-environment reproduction across ALL 5 recipes.
     from regents_cli.app import main as cli_main
@@ -407,12 +434,70 @@ def test_all_defense_recipes_and_clean_reproduction() -> None:
         assert cbom_data["reproduction"]["matches_recorded_check"] is True
         assert cbom_data["reproduction"]["reapply_matches_repaired"] is False
 
+        # 6th recipe: fail-closed-persistence-and-shield clean reproduction.
+        fc_repo, fc_base = _init_temp_repo(
+            root, "sample-fc", "app/Journal.swift", swift_journal_bad
+        )
+        (fc_repo / "app/Journal.swift").write_text(swift_journal_fixed, encoding="utf-8")
+        _git(fc_repo, "add", "app/Journal.swift")
+        _git(fc_repo, "commit", "-q", "-m", "quarantine corrupt journal and stop burn eviction")
+        fc_repaired = _git(fc_repo, "rev-parse", "HEAD")
+
+        fc_record = root / "fc-record.json"
+        fc_repro = root / "fc-repro.json"
+        assert (
+            cli_main(
+                [
+                    "defend",
+                    "run",
+                    "--target",
+                    str(fc_repo),
+                    "--recipe",
+                    "fail-closed-persistence-and-shield",
+                    "--file",
+                    "app/Journal.swift",
+                    "--repo-slug",
+                    "regents-ai/sample-fc",
+                    "--base-commit",
+                    fc_base,
+                    "--repaired-commit",
+                    fc_repaired,
+                    "--out",
+                    str(fc_record),
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        assert cli_main(["defend", "preview", str(fc_record), "--json"]) == 0
+        assert (
+            cli_main(
+                [
+                    "defend",
+                    "reproduce",
+                    str(fc_record),
+                    "--repo",
+                    str(fc_repo),
+                    "--reproduced-by",
+                    "clean-env-check",
+                    "--out",
+                    str(fc_repro),
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        fc_data = json.loads(fc_repro.read_text(encoding="utf-8"))
+        assert fc_data["reproduction"]["matches_recorded_check"] is True
+        assert fc_data["reproduction"]["base_check_status"] == "fail"
+        assert fc_data["reproduction"]["repaired_check_status"] == "pass"
+
 
 def main() -> int:
     test_allowlist_and_leakage_rules()
     test_all_defense_recipes_and_clean_reproduction()
     print(
-        "defend invariants: 5 recipes (4 deterministic apply + 1 P0 crypto audit), "
+        "defend invariants: 6 recipes (4 deterministic apply + 2 audit), "
         "14 leakage classes, allowlist, digest tamper, and clean reproduction PASS"
     )
     return 0

@@ -15,6 +15,23 @@ _ALLOW_LEGACY_OPENSSL_RE = re.compile(r"^\s*#\s*defend:allow-legacy-openssl:", r
 _ALLOW_CLASSICAL_KEX_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-classical-kex:", re.IGNORECASE)
 _ALLOW_TLS12_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-tls12:", re.IGNORECASE)
 _ALLOW_LEGACY_CRYPTO_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-legacy-crypto:", re.IGNORECASE)
+_ALLOW_FAIL_OPEN_RE = re.compile(r"^\s*(?:#|//)\s*defend:allow-fail-open:", re.IGNORECASE)
+
+_SILENT_JSON_JOURNAL_LOAD_RE = re.compile(
+    r"func\s+load\s*\(\s*\)[^{]*\{[^}]*try\?\s+JSONDecoder\(\)\.decode\([^)]*\)[^}]*else\s*\{\s*return\s+(?:\.empty|\[\])\s*\}",
+    re.DOTALL,
+)
+_PENDING_BURN_TRUNCATE_RE = re.compile(r"pendingCCTPBurns\s*=\s*Array\([^)]*\.prefix\(")
+_COLLECT_SECRETS_IGNORE_KEY_RE = re.compile(r"for\s*\(\s*_\s*,\s*nested\s*\)\s+in\s+dict\b")
+_SCRUB_RAW_DATA_IMAGE_RE = re.compile(
+    r"func\s+scrubSecretsObject\b[\s\S]{0,400}hasPrefix\(\s*\"data:image/\"\s*\)"
+)
+_RUST_FETCH_REPORT_RE = re.compile(
+    r"pub\s+fn\s+fetch_report\b[\s\S]{0,700}request\s*\(",
+)
+_RUST_FETCH_ITA_RE = re.compile(
+    r"pub\s+fn\s+fetch_ita_tokens\b[\s\S]{0,900}\bget\s*\(",
+)
 
 _LEGACY_DEBIAN_CODENAME_RE = re.compile(r"\b(bookworm|bullseye|buster)\b", re.IGNORECASE)
 _LEGACY_UBUNTU_RE = re.compile(
@@ -207,6 +224,20 @@ RECIPES: dict[str, RecipeSpec] = {
         default_file=None,
         default_posture_note=(
             "Verified P0 broken primitives removed in source; run test suite and deploy to enforce."
+        ),
+    ),
+    "fail-closed-persistence-and-shield": RecipeSpec(
+        recipe_id="fail-closed-persistence-and-shield",
+        title="Fail-Closed Persistence, Clock, Shield & PQ Preflight Audit",
+        check_kind="source-fail-closed-invariants-scan",
+        summary=(
+            "Audits persistence journals, spend ledgers, JSON/Unicode privacy shields, and PQ TLS "
+            "preflight fetchers for fail-open, rollback, eviction, and smuggling bypasses."
+        ),
+        supports_apply=False,
+        default_file=None,
+        default_posture_note=(
+            "Implemented and verified in source and chaos tests; release build required to enforce."
         ),
     ),
 }
@@ -677,6 +708,77 @@ def check_cbom_p0_broken_primitives(source_text: str) -> CheckOutcome:
 
 
 # ---------------------------------------------------------------------------
+# Recipe 6: fail-closed-persistence-and-shield (audit & commit-diff verification)
+# ---------------------------------------------------------------------------
+
+
+def check_fail_closed_persistence_and_shield(source_text: str) -> CheckOutcome:
+    """Audit persistence journals, spend ledgers, privacy shields, and PQ TLS preflight."""
+    if any(_ALLOW_FAIL_OPEN_RE.match(line) for line in source_text.splitlines()):
+        return CheckOutcome(
+            status="pass",
+            findings=0,
+            summary="Source carries an explicit defend:allow-fail-open justification.",
+        )
+
+    matched_gaps: list[str] = []
+
+    # 1. Silent corrupt-JSON fail-open in persistence journal load().
+    if (
+        _SILENT_JSON_JOURNAL_LOAD_RE.search(source_text)
+        and "ensureQuarantinedCorruptBytes" not in source_text
+        and "quarantineCorruptBytes" not in source_text
+    ):
+        matched_gaps.append("silent-corrupt-journal-fail-open")
+
+    # 2. Silent eviction of active unminted cross-chain CCTP burns.
+    if _PENDING_BURN_TRUNCATE_RE.search(source_text):
+        matched_gaps.append("pending-burn-eviction")
+
+    # 3. SpendLedger tracking daily caps without monotonic clock-rollback guard.
+    if (
+        "actor SpendLedger" in source_text
+        and "dailyCommittedMicroUSD" in source_text
+        and ("highWaterTimestamp" not in source_text or "clockRollback" not in source_text)
+    ):
+        matched_gaps.append("clock-rollback-cap-bypass")
+
+    # 4. PrivacyShield invisible Unicode, JSON key, duplicate-key, and data-URI smuggling gaps.
+    if "func stripInvisibleSmugglingChars" in source_text and (
+        "0x00AD" not in source_text or "0x202A" not in source_text or "0xE0000" not in source_text
+    ):
+        matched_gaps.append("partial-unicode-strip")
+    if "func collectSecrets(" in source_text and _COLLECT_SECRETS_IGNORE_KEY_RE.search(source_text):
+        matched_gaps.append("ignored-json-keys")
+    if _SCRUB_RAW_DATA_IMAGE_RE.search(source_text):
+        matched_gaps.append("broad-data-uri-exempt")
+    if "func scanRequestJSONForSecrets(" in source_text and "hasDuplicateKeys" not in source_text:
+        matched_gaps.append("duplicate-key-bypass")
+
+    # 5. Rust NEAR preflight fetchers sending HTTP bytes before enforcing require_pq.
+    if _RUST_FETCH_REPORT_RE.search(source_text) and "fetch_report_with_policy" not in source_text:
+        matched_gaps.append("preflight-report-pq-leak")
+    if _RUST_FETCH_ITA_RE.search(source_text) and "fetch_ita_tokens_with_policy" not in source_text:
+        matched_gaps.append("preflight-ita-pq-leak")
+
+    if matched_gaps:
+        joined = ", ".join(matched_gaps)
+        return CheckOutcome(
+            status="fail",
+            findings=len(matched_gaps),
+            summary=f"Found {len(matched_gaps)} fail-closed invariant gap(s): {joined}.",
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary=(
+            "All checked fail-closed persistence, clock-rollback, shield, and PQ preflight "
+            "invariants hold."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Generic recipe dispatch
 # ---------------------------------------------------------------------------
 
@@ -693,6 +795,8 @@ def check_recipe_text(recipe_id: str, text: str) -> CheckOutcome:
         return check_tls_minimum_v13_config(text)
     if recipe_id == "cbom-p0-broken-primitives":
         return check_cbom_p0_broken_primitives(text)
+    if recipe_id == "fail-closed-persistence-and-shield":
+        return check_fail_closed_persistence_and_shield(text)
     raise ValueError(f"Unknown defense recipe: {recipe_id}")
 
 
