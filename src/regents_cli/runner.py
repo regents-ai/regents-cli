@@ -476,13 +476,18 @@ def file_request(
 def example(platform: Platform, command: Command) -> str:
     """The command with its required stdin fields piped in, or its first when none is required,
     each value a placeholder to fill: in quotes when it is sent as text, as a string and a UUID
-    are, and bare for any other JSON value."""
+    are, and bare for any other JSON value. Never puts one-time pairing codes into shell history."""
     fields = [f for f in command.stdin_fields if f.required] or list(command.stdin_fields[:1])
     piped = ", ".join(
         f'"{f.field}": ' + (f'"<{f.field}>"' if STDIN_TYPES[f.type][0] is str else f"<{f.field}>")
         for f in fields
     )
     names = [w if not w.startswith("<") else w[1:-1].upper() for w in command.words]
+    if tuple(command.words[-2:]) == ("agents", "pair") or any(f.field == "code" for f in fields):
+        return (
+            f"regents {platform.name} {' '.join(names)} < ~/pair.json && rm ~/pair.json  "
+            f"# write {{{piped}}} via your file tool, never in shell history"
+        )
     return f"printf '%s' '{{{piped}}}' | regents {platform.name} {' '.join(names)}"
 
 
