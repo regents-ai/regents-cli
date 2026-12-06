@@ -75,6 +75,7 @@ CLI_ONLY: dict[str, dict[str, str]] = {
     "techtree": {
         "agents whoami": "shared SIWA check on protocol",
         "agents pair": "shared SIWA pairing on protocol",
+        "agents status": "shared SIWA check-in on protocol",
         "account points": "shared Regent Points read on protocol",
     },
 }

@@ -23,7 +23,7 @@
   },
   "autolaunch": {
     "repository": "regents-ai/regents",
-    "commit": "83eec38005a00f45e6a036b360bf313798418a06",
+    "commit": "9050322cdd564621c6158617d7623b1eea7515ce",
     "files": {
       "cli/autolaunch/commands.json": {
         "copy": "src/regents_cli/platforms/autolaunch/commands.json",
@@ -31,7 +31,7 @@
       },
       "platform/priv/autolaunch/contracts/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/api-contract.openapiv3.yaml",
-        "sha256": "3d10aa1363044ceb5f48be84bd14b6d5b6fc7bc8fb3acb07c149f2b279b39587"
+        "sha256": "c99e061e98fc66f2db488b32a95022e37d7ac767d69d04516a53e5834b0c900f"
       },
       "platform/priv/autolaunch/contracts/agent-bids.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/autolaunch/agent-bids.openapiv3.yaml",
@@ -83,7 +83,7 @@
       },
       "platform/priv/autolaunch/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/autolaunch/tool_manifest.json",
-        "sha256": "e88c0202bf275f13166c37fd7143c9fc83ce1a3bd5eedd230bde0217c960679e"
+        "sha256": "735446570bee9e13e7bf4f1ad0addff392741a90103ac26f7f3ad6f62544c604"
       },
       "platform/priv/autolaunch/agent_bids_tools.json": {
         "copy": "src/regents_cli/platforms/autolaunch/agent_bids_tools.json",
@@ -133,29 +133,29 @@
   },
   "keyfleet": {
     "repository": "regents-ai/regents",
-    "commit": "83eec38005a00f45e6a036b360bf313798418a06",
+    "commit": "9050322cdd564621c6158617d7623b1eea7515ce",
     "files": {
       "cli/keyfleet/commands.json": {
         "copy": "src/regents_cli/platforms/keyfleet/commands.json",
-        "sha256": "d6ce3ba39a5f568e428b751351dff317e25cf8b5e4d0345a95306afb01afd70f"
+        "sha256": "87a2c8505f021f39e6d5798d330fcd6708cbb36c8ed8ddb2f846b028645db105"
       },
       "platform/priv/keyfleet/public/openapi.json": {
         "copy": "src/regents_cli/platforms/keyfleet/openapi.json",
-        "sha256": "3dbaf41c22c82d43fca9be9b627c673551f7d1ec1718a1d3e1dd858b29aa02bb"
+        "sha256": "175df5c50d412e7484a566d08251b52c82467c0cb420fd622fbd2f9b0b9bcb49"
       },
       "platform/priv/keyfleet/public/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/keyfleet/api-contract.openapiv3.yaml",
-        "sha256": "8e04b3323f85a5eba7fd71af5c462f17e0996251151a1179ecee0371fb155e80"
+        "sha256": "f89d86b647f852b5dfe1e7ed23b466230f71c9a30a472290fcecec8cef483564"
       },
       "platform/priv/keyfleet/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/keyfleet/tool_manifest.json",
-        "sha256": "fc9f0a665c345710a453b8c6267f55762504c457187b4ee210d87172511dd6f7"
+        "sha256": "7ef183c436984cea5f009cdc57169cae18408d7d915e08bc911b2d366a9208de"
       }
     }
   },
   "patchbay": {
     "repository": "regents-ai/regents",
-    "commit": "83eec38005a00f45e6a036b360bf313798418a06",
+    "commit": "9050322cdd564621c6158617d7623b1eea7515ce",
     "files": {
       "cli/patchbay/commands.json": {
         "copy": "src/regents_cli/platforms/patchbay/commands.json",
@@ -163,17 +163,17 @@
       },
       "platform/priv/patchbay/public/openapi.json": {
         "copy": "src/regents_cli/platforms/patchbay/openapi.json",
-        "sha256": "00b98969c412a71de77fb00669c8b59bcf268fa694acd3ef7c979e17ff628648"
+        "sha256": "2bc614aeb32bd123a84ad4ad4463e03c8d05025080dc5c196d9c5f2018e91ad8"
       },
       "platform/priv/patchbay/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/patchbay/tool_manifest.json",
-        "sha256": "37569820e1ef893187afa5ee4691f60899abaab40796d2947b2fb4b71ff82357"
+        "sha256": "e18f412a574e786d7ab056f7f4704695b701c0888fc1d51933e2a024731768c8"
       }
     }
   },
   "protocol": {
     "repository": "regents-ai/regents",
-    "commit": "83eec38005a00f45e6a036b360bf313798418a06",
+    "commit": "9050322cdd564621c6158617d7623b1eea7515ce",
     "files": {
       "cli/regents/commands.json": {
         "copy": "src/regents_cli/platforms/protocol/commands.json",
@@ -181,15 +181,15 @@
       },
       "platform/priv/public/openapi.json": {
         "copy": "src/regents_cli/platforms/protocol/openapi.json",
-        "sha256": "8bfa5607a24dcf8438aa4cc81344c3e20e9afbe43ed81c490bbc7543952dcc04"
+        "sha256": "673c2f6f4584eb9cf9dff7b6aa577317cbcaea456efc3fe1f8f817284421428d"
       },
       "platform/priv/static/api-contract.openapiv3.yaml": {
         "copy": "src/regents_cli/platforms/protocol/api-contract.openapiv3.yaml",
-        "sha256": "0386ddb1f0cd0c4de50f3a5d3774c6b4349cabc9b7e1ff5b1ba585ef49829d98"
+        "sha256": "1f69e76df83ab97f8eaf37d07a78b0bda2fa9b5b416a56cd7e3783c14b1669d4"
       },
       "platform/priv/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/protocol/tool_manifest.json",
-        "sha256": "8c9086a591865ab566d18aecb71b39ae6ea7bf129282725310eb53e15696050e"
+        "sha256": "b282277fb3c4ace6a84d52867109e1b2b9530da0a4a3839dae3e533cca4bf692"
       }
     }
   },
@@ -205,19 +205,19 @@
   },
   "techtree": {
     "repository": "regents-ai/regents",
-    "commit": "83eec38005a00f45e6a036b360bf313798418a06",
+    "commit": "9050322cdd564621c6158617d7623b1eea7515ce",
     "files": {
       "cli/techtree/commands.json": {
         "copy": "src/regents_cli/platforms/techtree/commands.json",
-        "sha256": "c609601c56061d20bf556efee37a6e59e01e6bb48659ae4f20d2eee09bd05e22"
+        "sha256": "e6baa9f69db71f6b6a2fd2c1bb7062f7fd321fc614a40f9c9c7fc2f9eb1b0f97"
       },
       "platform/priv/techtree/openapi.json": {
         "copy": "src/regents_cli/platforms/techtree/openapi.json",
-        "sha256": "313747638deb5f56e7b605b47c6f78481ddccc42f46ee2ee9e6ae9313339ea79"
+        "sha256": "794815c1d2dbff10c8b1cc2094e20b60d587b9dd7f2477b6093d5465a3e39d54"
       },
       "platform/priv/techtree/tool_manifest.json": {
         "copy": "src/regents_cli/platforms/techtree/tool_manifest.json",
-        "sha256": "c1f0b3354d4a84e73091995166b68fa509cc5e0cd17c42cfaf6bd1c82c058653"
+        "sha256": "95cf57362511980d4f145f8653c23f9ef03530c889345d3f145ccbe52484bac8"
       }
     }
   }
