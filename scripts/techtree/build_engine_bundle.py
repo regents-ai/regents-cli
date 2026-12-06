@@ -107,7 +107,7 @@ ENGINES: Final = (
         "techtree/hf-tasksmith-v1 for Techtree.",
         verifiers_extras=("harbor",),
         # Newer litellm releases keep filelock below 4; its advisory fixes start at 4.2.1.
-        constraints=("filelock>=4.2.1",),
+        constraints=("filelock>=4.2.1", "semver>=3.1.3"),
         hub=HubPackage(
             name="techtree/hf-tasksmith-v1",
             version="0.2.0",
