@@ -26,7 +26,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/agents/v1/pair": {
@@ -61,7 +66,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Paired agent receipt",
             "content": {
               "application/json": {
@@ -71,7 +76,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/account/points": {
@@ -89,7 +99,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/catalog": {
@@ -120,6 +135,105 @@
                     },
                     "objects": {
                       "type": "object"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/techtree/experiments": {
+      "get": {
+        "operationId": "listTechtreeExperiments",
+        "summary": "List verified Techtree Uplift Factory experiments across all six lanes with structured condition, diff, result, and rerun comparisons",
+        "parameters": [
+          {
+            "name": "lane",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "models",
+                "environments",
+                "evals",
+                "skills",
+                "forecasting",
+                "model_climb"
+              ]
+            }
+          },
+          {
+            "name": "verdict",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "improved",
+                "verified",
+                "mixed"
+              ]
+            }
+          },
+          {
+            "name": "track",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "core_factory",
+                "post_crypto"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered Techtree Factory experiments catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schema_version",
+                    "filters",
+                    "summary",
+                    "lane_options",
+                    "experiments"
+                  ],
+                  "properties": {
+                    "schema_version": {
+                      "type": "string"
+                    },
+                    "filters": {
+                      "type": "object"
+                    },
+                    "summary": {
+                      "type": "object"
+                    },
+                    "lane_options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "experiments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
                     }
                   },
                   "additionalProperties": true
@@ -638,7 +752,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       },
       "post": {
         "operationId": "submitModelClimbReport",
@@ -648,7 +767,23 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "required": [
+                  "proof"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "proof": {
+                    "type": "object",
+                    "description": "Signed Model Climb proof document verified by regents techtree proof verify."
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "description": "Optional retry key (defaults to proof report_digest)."
+                  }
+                }
               }
             }
           }
@@ -663,8 +798,39 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Missing key or invalid proof"
+          },
+          "401": {
+            "description": "Valid agent signature required"
+          },
+          "403": {
+            "description": "Current pairing required"
+          },
+          "409": {
+            "description": "Key already used for a different proof"
           }
-        }
+        },
+        "description": "Requires a current paired agent and a verified proof. Retry the same proof with the same key. Reusing a key for a different proof returns 409.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Provide one key in this header or the idempotency_key body field. Use the proof digest for retries.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/model-climb/reports/{digest}": {
@@ -692,7 +858,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/projects": {
@@ -710,13 +881,18 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/projects/{id}": {
       "get": {
         "operationId": "getAccountProject",
-        "summary": "Read one delivered Techtree project with manifest, rerun_test receipt, scoring, signal_contract, report, and package metadata",
+        "summary": "Read one delivered Techtree project with manifest, rerun_test receipt, scoring, signal_contract, adoption card, report, and package metadata",
         "parameters": [
           {
             "name": "id",
@@ -739,7 +915,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/projects/{id}/package": {
@@ -769,7 +950,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/orders": {
@@ -787,11 +973,16 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       },
       "post": {
         "operationId": "createTechtreeOrder",
-        "summary": "Request a new Techtree Uplift Factory order",
+        "summary": "Request a managed order. Sean issues paid pilot invoices separately.",
         "requestBody": {
           "required": true,
           "content": {
@@ -832,11 +1023,73 @@
                   "customer_contact_email": {
                     "type": "string"
                   },
+                  "adoption_workflow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "adoption_setup": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "adoption_owner": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "adoption_target": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
                   "runbook": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Optional automation runbook policy.",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "supervised",
+                          "auto"
+                        ]
+                      },
+                      "auto_deliver": {
+                        "type": "boolean"
+                      },
+                      "max_gpu_cents": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "default_gpu": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "L4",
+                          "G4",
+                          "A100",
+                          "H100"
+                        ]
+                      },
+                      "default_learning_rate": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "default_training_mode": {
+                        "type": "string",
+                        "enum": [
+                          "sft",
+                          "rl"
+                        ]
+                      }
+                    }
                   },
                   "material_archive_base64": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Optional base64-encoded .tar.gz archive up to 5 MiB (<= 500,000 base64 chars over /mcp's 512 KiB JSON-RPC limit)."
                   }
                 }
               }
@@ -854,7 +1107,63 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/skills-promo": {
+      "post": {
+        "operationId": "createTechtreeSkillsPromo",
+        "summary": "Upload a Skill archive to start an at-cost Skills promotion order.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "material_archive_base64"
+                ],
+                "properties": {
+                  "material_archive_base64": {
+                    "type": "string",
+                    "maxLength": 6990508,
+                    "description": "Base64 of a .tar.gz archive up to 5 MiB (<= 500,000 base64 chars over /mcp) holding SKILL.md and >= 3 cases/<id>.json files (at archive root or inside one top-level directory). Every cases/<id>.json must contain ONLY three string keys: {\"prompt\": \"<distinct non-empty prompt>\", \"answer\": \"<trimmed non-empty expected answer>\", \"wrong\": \"<different non-empty wrong answer>\"}."
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Optional client UUID for idempotent retries."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created Skills promotion order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid Skill archive or request_id"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/orders/{id}": {
@@ -883,7 +1192,268 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/adoption-plan": {
+      "post": {
+        "operationId": "planTechtreeOrderAdoption",
+        "summary": "Save pre-run adoption commitments (workflow, setup, owner, and target result) on an open pilot order across any lane.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "adoption_workflow",
+                  "adoption_setup",
+                  "adoption_owner",
+                  "adoption_target"
+                ],
+                "properties": {
+                  "adoption_workflow": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Recurring workflow or gate that uses the deliverable."
+                  },
+                  "adoption_setup": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Agent harness, runtime, and model setup."
+                  },
+                  "adoption_owner": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Person or team responsible for installing the result."
+                  },
+                  "adoption_target": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Measurable result needed before adopting the deliverable."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved adoption plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found for this account"
+          },
+          "422": {
+            "description": "Invalid adoption fields or closed/unsupported order"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/adoption-report": {
+      "post": {
+        "operationId": "reportTechtreeOrderAdoption",
+        "summary": "Record post-delivery adoption status and optional next-job trigger on a delivered pilot order across any lane.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "adoption_status"
+                ],
+                "properties": {
+                  "adoption_status": {
+                    "type": "string",
+                    "enum": [
+                      "revised",
+                      "test",
+                      "none"
+                    ],
+                    "description": "Adoption outcome: revised, test, or none."
+                  },
+                  "return_trigger": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Optional event that would prompt another run, such as a model upgrade or new failure."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved adoption report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found for this account"
+          },
+          "422": {
+            "description": "Invalid adoption status or undelivered/unsupported order"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/authorize-payment": {
+      "post": {
+        "operationId": "authorizeTechtreePilotPayment",
+        "summary": "Record a signed factory invoice payment authorization for sponsored relay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "signature",
+                  "valid_before"
+                ],
+                "properties": {
+                  "signature": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{130}$"
+                  },
+                  "valid_before": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "validBefore from the signed invoice message"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved authorization"
+          },
+          "422": {
+            "description": "Signature does not match the order"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/confirm-payment": {
+      "post": {
+        "operationId": "confirmTechtreePilotPayment",
+        "summary": "Verify an existing sponsored Base payment for a prepaid factory order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transaction_hash"
+                ],
+                "properties": {
+                  "transaction_hash": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{64}$",
+                    "description": "Hash of the already submitted sponsored transaction."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified paid invoice"
+          },
+          "422": {
+            "description": "No matching verified payment"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/api/v1/techtree/account/orders/{id}/cancel": {
@@ -923,7 +1493,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
       }
     },
     "/techtree/wallet-bench.json": {
@@ -1360,6 +1935,103 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/materials": {
+      "post": {
+        "operationId": "submitTechtreePilotMaterials",
+        "summary": "Upload or replace the benchmark archive for an issued pilot invoice before the run starts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "material_archive_base64"
+                ],
+                "properties": {
+                  "material_archive_base64": {
+                    "type": "string",
+                    "maxLength": 6990508,
+                    "description": "Base64 of a .tar.gz archive up to 5 MiB."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Materials received for review"
+          },
+          "422": {
+            "description": "Invalid materials or order unavailable"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/v1/techtree/account/orders/{id}/trace": {
+      "get": {
+        "operationId": "downloadTechtreeOrderTrace",
+        "summary": "Download the customer-safe trace released with the order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reviewed trace as a JSON attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No released trace available to this account"
+          }
+        },
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "AgentSIWA": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-siwa-signature",
+        "description": "SIWA per-request signature for unified audience `regents` (chain_id 8453). Attach `x-siwa-receipt`, `x-key-id`, `x-timestamp`, `x-agent-wallet-address`, `x-agent-chain-id`, `x-siwa-signature-input`, `x-siwa-signature`, and `content-digest` (when a request body is present). `regents-cli` (`regents auth login --site regents`) and `siwa_agent.py` attach these headers automatically."
       }
     }
   }

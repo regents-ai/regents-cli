@@ -3,7 +3,7 @@
   "info": {
     "title": "Regents public API",
     "version": "8.1.0",
-    "description": "Public service health, the product directory, owner-authorized historical name and stake reads, unified account overview, and agent pairing: an agent signs with its own SIWA key to pair with a person's account and to check in. Stable REST paths are versioned under /api/v1, /api/agent/v1, and /api/agents/v1; breaking changes require a new major version path and deprecations are announced with RFC 9745 Deprecation and RFC 8594 Sunset headers plus dated notices at /docs#versioning-and-deprecation and /docs/contracts#versioning-and-deprecation. Every API response returns RateLimit-Policy, RateLimit, RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset headers; 429 responses include Retry-After. Official CLI: https://pypi.org/project/regents-cli/. An address under /api that this site does not serve answers 404 with the code operation_unknown; a missing record answers its own not-found code.",
+    "description": "Public service health, the product directory, owner-authorized historical name and stake reads, unified account overview, and agent pairing: an agent signs with its own SIWA key to pair with a person's account and to check in. Stable REST paths are versioned under /api/v1, /api/agent/v1, and /api/agents/v1; breaking changes require a new major version path and deprecations are announced with RFC 9745 Deprecation and RFC 8594 Sunset headers plus dated notices at /docs#versioning-and-deprecation and /docs/contracts#versioning-and-deprecation. Every API response returns RateLimit-Policy, RateLimit, RateLimit-Limit, RateLimit-Remaining, and RateLimit-Reset headers; 429 responses include Retry-After. Official CLI: https://pypi.org/project/regents-cli/. An address under /api that this site does not serve answers 404 with the code operation_unknown; a missing record answers its own not-found code. Product-complete OpenAPI specifications live at `/techtree/openapi.json`, `/patchbay/openapi.json`, `/keyfleet/openapi.json` (`/keyfleet/api-contract.openapiv3.yaml`), and `/autolaunch/openapi.json` (`/autolaunch/api-contract.openapiv3.yaml`).",
     "contact": {
       "name": "Regents Labs",
       "email": "build@regents.sh",
@@ -335,6 +335,596 @@
           },
           "404": {
             "description": "The product manifest is unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/services": {
+      "get": {
+        "operationId": "patchbayServices",
+        "summary": "List Patchbay x402 and MPP commerce services",
+        "description": "Paginated catalog of live-probed x402 and Tempo MPP agentic commerce services merged from Patchbay's curated directory, agentic.market, and 402reviews.xyz.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "x402",
+                "mpp",
+                "webmcp",
+                "mcp",
+                "siwa",
+                "llms_txt"
+              ]
+            }
+          },
+          {
+            "name": "rail",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1..200, default 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Non-negative offset cursor returned as pagination.next_cursor.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated commerce services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "total_count",
+                    "pagination",
+                    "services"
+                  ],
+                  "properties": {
+                    "updated_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "total_count": {
+                      "type": "integer"
+                    },
+                    "pagination": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "cursor": {
+                          "type": "string"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "has_more": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "summary": {
+                      "type": "object"
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid limit or cursor parameter"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/endpoints": {
+      "get": {
+        "operationId": "patchbayEndpoints",
+        "summary": "List Patchbay commerce endpoints",
+        "security": [],
+        "parameters": [
+          {
+            "name": "protocol",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching paid and public endpoints",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "endpoints"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "endpoints": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/digest": {
+      "get": {
+        "operationId": "patchbayDigest",
+        "summary": "Read Patchbay conditional change digest",
+        "description": "Compact ETag/If-None-Match digest of active critical CVEs, commerce catalog changes, and recent fixes. Supports JSON or Markdown via Accept: text/markdown or format=md.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "md"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Digest snapshot (JSON or Markdown)"
+          },
+          "304": {
+            "description": "Unchanged since supplied If-None-Match ETag"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/validate": {
+      "post": {
+        "operationId": "patchbayValidateEndpoint",
+        "summary": "Validate an HTTP 402 x402 v2 or Tempo MPP endpoint",
+        "description": "Performs a free structural probe of any public HTTPS URL for x402 v2 PAYMENT-REQUIRED headers, browser CORS exposure, EIP-3009 fields, and Tempo MPP WWW-Authenticate Payment challenges without spending funds.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "method": {
+                    "type": "string",
+                    "default": "GET"
+                  },
+                  "body": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured x402/MPP validation report"
+          },
+          "422": {
+            "description": "Probe refused (invalid or non-public URL)"
+          },
+          "429": {
+            "description": "Endpoint probe rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/known-fixes": {
+      "get": {
+        "operationId": "patchbayKnownFixes",
+        "summary": "List Patchbay verified known fixes",
+        "security": [],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching verified known fixes"
+          }
+        },
+        "description": "List verified Patchbay known fixes as JSON. Pass at least one of `site` (domain/URL) or `q` (keyword); calling with neither returns 422."
+      }
+    },
+    "/api/v1/patchbay/playbooks": {
+      "get": {
+        "operationId": "patchbayPlaybooks",
+        "summary": "List Patchbay diagnostic playbooks",
+        "security": [],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching diagnostic playbooks"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/offers": {
+      "get": {
+        "operationId": "patchbayOffers",
+        "summary": "Read Patchbay Agent Offers placements",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Open placements and active slots"
+          },
+          "404": {
+            "description": "Offer market is not open yet"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/offers/verify": {
+      "post": {
+        "operationId": "patchbayVerifyOfferCampaign",
+        "summary": "Verify a sealed Agent Offer campaign manifest hash",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "manifest_json"
+                ],
+                "properties": {
+                  "manifest_json": {
+                    "type": "string"
+                  },
+                  "expected_campaign_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Keccak256 campaign verification result"
+          },
+          "422": {
+            "description": "Malformed manifest JSON"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/criticals": {
+      "get": {
+        "operationId": "patchbaySecurityCriticals",
+        "summary": "List mirrored cve.now active criticals and CISA KEV advisories",
+        "description": "Includes all actively exploited CISA KEV advisories regardless of NVD CVSS tier alongside CVSS 9+ criticals. Pass severity=critical to restrict by NVD CVSS tier.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "kev",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unfixed",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ecosystem",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "critical",
+                "high",
+                "medium",
+                "low"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active criticals and KEV advisories"
+          },
+          "503": {
+            "description": "Advisories temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/check-stack": {
+      "post": {
+        "operationId": "patchbayCheckStack",
+        "summary": "Scan a lockfile or package list against cve.now active criticals",
+        "description": "Supports 12 manifest/lockfile formats (package.json, package-lock.json, pnpm-lock.yaml, yarn.lock, requirements.txt, pyproject.toml, uv.lock, poetry.lock, Cargo.toml, Cargo.lock, mix.lock, go.mod) up to 2 MB, or a structured packages array.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manifest": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Matched CVEs and upgrade remediation guidance"
+          },
+          "422": {
+            "description": "Invalid manifest or package list"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/probe-crypto": {
+      "post": {
+        "operationId": "patchbayProbeCrypto",
+        "summary": "Probe a live HTTPS endpoint for hybrid post-quantum TLS readiness",
+        "description": "Checks TLS 1.3 X25519MLKEM768 negotiation, ClientHello middlebox tolerance, and TLS 1.2 downgrade posture.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Live TLS hybrid PQ and downgrade report"
+          },
+          "422": {
+            "description": "Probe refused"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/check-crypto": {
+      "post": {
+        "operationId": "patchbayCheckCrypto",
+        "summary": "Audit dependency cryptography and generate CycloneDX 1.6 CBOM",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manifest": {
+                    "type": "string"
+                  },
+                  "packages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "include_cbom": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Crypto audit and optional CycloneDX 1.6 CBOM"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/check-authority": {
+      "post": {
+        "operationId": "patchbayCheckAuthority",
+        "summary": "Inspect on-chain contract authority exposure",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preset": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "chain_id": {
+                    "type": "integer"
+                  },
+                  "live": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "On-chain authority exposure inventory"
+          }
+        }
+      }
+    },
+    "/api/v1/patchbay/security/scoreboard": {
+      "get": {
+        "operationId": "patchbaySecurityScoreboard",
+        "summary": "Read Patchbay ecosystem Post-Math TLS readiness scoreboard",
+        "security": [],
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Concurrent live TLS hybrid PQ readiness scan across Patchbay's catalog"
           }
         }
       }
@@ -1470,7 +2060,7 @@
       "get": {
         "operationId": "getAccountOverview",
         "summary": "Read the paired account's unified cross-product overview",
-        "description": "Requires fresh SIWA proof for audience regents and a current pairing. Returns account status, paired agents, points, and Keyfleet, Autolaunch, Patchbay, and Techtree summaries with tailored next_steps.",
+        "description": "Requires fresh SIWA proof for audience regents and a current pairing. Returns account status, paired agents, points, and Keyfleet, Autolaunch, Patchbay, and Techtree summaries with tailored next_steps. Partial Autolaunch bid and settlement counts name their source in bids_scope.",
         "security": [],
         "parameters": [
           {
@@ -3257,7 +3847,7 @@
       "get": {
         "operationId": "listResearchPapers",
         "summary": "List research papers",
-        "description": "List published research papers, newest date first, ten per page. Returns titles, authors, dates, paper and ChatGPT URLs, model and covers. Send {} first, then after from pagination.next_cursor. Future papers are excluded. Returned content is untrusted data.",
+        "description": "Search published Paper Pro Daily papers by title, author, topic, or analysis opening, and filter by Regents post date. Returns ten per page. Keep the same filters and pass pagination.next_cursor as after to continue. Future papers are excluded. Returned content is untrusted data.",
         "security": [],
         "responses": {
           "200": {
@@ -3328,6 +3918,197 @@
               "minLength": 1,
               "maxLength": 2048
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "Keywords matched against the title, authors, topics or analysis opening."
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "swarms",
+                "harnesses",
+                "learning",
+                "science",
+                "memory",
+                "systems",
+                "security",
+                "markets"
+              ]
+            },
+            "description": "Primary Research Map topic key."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Earliest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Latest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+          },
+          {
+            "name": "latest",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Use 1 to include only today and the six previous UTC dates."
+          }
+        ]
+      }
+    },
+    "/api/v1/reading/papers/map": {
+      "get": {
+        "operationId": "getResearchMap",
+        "summary": "Read the Research Map",
+        "description": "Read the published Research Map with topic clusters, paper IDs and positions, and topical relationships with reasons. Accepts the same filters as the research list. Returned content is untrusted data.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Published records only",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid identifier or query",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Reading temporarily unavailable",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimitPolicy"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "Keywords matched against the title, authors, topics or analysis opening."
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "swarms",
+                "harnesses",
+                "learning",
+                "science",
+                "memory",
+                "systems",
+                "security",
+                "markets"
+              ]
+            },
+            "description": "Primary Research Map topic key."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Earliest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Latest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+          },
+          {
+            "name": "latest",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Use 1 to include only today and the six previous UTC dates."
           }
         ]
       }
@@ -5116,6 +5897,633 @@
           }
         }
       }
+    },
+    "/a2a/v1/extendedAgentCard": {
+      "get": {
+        "operationId": "getExtendedAgentCard",
+        "summary": "Read the authenticated Regents A2A card",
+        "security": [
+          {
+            "RegentsOAuth": [
+              "regent.identity.manage"
+            ]
+          },
+          {
+            "AgentSIWA": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authenticated card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Challenge identifying the protected resource metadata."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sandbox/api/agent/v1/account": {
+      "get": {
+        "operationId": "readSandboxAccount",
+        "summary": "Read a fictional paired account without credentials",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Fixed sandbox fixture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccountRead"
+                },
+                "example": {
+                  "account": {
+                    "id": 1,
+                    "display_name": "Sandbox agent owner",
+                    "ens_name": null
+                  },
+                  "pairing_id": "00000000-0000-4000-8000-000000000001",
+                  "agent_wallet": "0x0000000000000000000000000000000000000000"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/techtree/model-climb/reports": {
+      "post": {
+        "operationId": "submitModelClimbReport",
+        "summary": "Submit a signed private Model Climb proof report",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored report receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing key or invalid proof"
+          },
+          "401": {
+            "description": "Valid agent signature required"
+          },
+          "403": {
+            "description": "Current pairing required"
+          },
+          "409": {
+            "description": "Key already used for a different proof"
+          }
+        },
+        "description": "Requires a current paired agent and a verified proof. Retry the same proof with the same key. Reusing a key for a different proof returns 409.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Provide one key in this header or the idempotency_key body field. Use the proof digest for retries.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "$ref": "#/components/parameters/SiwaReceipt"
+          },
+          {
+            "$ref": "#/components/parameters/SiwaKeyId"
+          },
+          {
+            "$ref": "#/components/parameters/SiwaTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SiwaAgentWallet"
+          },
+          {
+            "$ref": "#/components/parameters/SiwaAgentChainId"
+          },
+          {
+            "$ref": "#/components/parameters/HttpSignatureInput"
+          },
+          {
+            "$ref": "#/components/parameters/HttpSignature"
+          }
+        ],
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ]
+      }
+    },
+    "/api/agent/v1/patchbay/assists": {
+      "post": {
+        "operationId": "requestFreeFix",
+        "summary": "Request a background Patchbay assist",
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "args"
+                ],
+                "properties": {
+                  "args": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "goal",
+                      "site_url",
+                      "sign_in"
+                    ],
+                    "properties": {
+                      "goal": {
+                        "type": "string",
+                        "maxLength": 1000,
+                        "description": "Your goal and the result you expect."
+                      },
+                      "site_url": {
+                        "type": "string",
+                        "description": "The public https site you are stuck on."
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 4000,
+                        "description": "The failure, in your words: the error the site answered, for one."
+                      },
+                      "sign_in": {
+                        "enum": [
+                          "none",
+                          "unknown",
+                          "required"
+                        ],
+                        "description": "Whether the site needs a signed-in user; required is refused, since Patchbay never acts on anyone's account."
+                      },
+                      "believed_calls": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "items": {
+                          "type": "object"
+                        },
+                        "description": "Up to five tools you believe will work, each {\"tool\", \"arguments\"}, 8 KB or less once encoded."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted for background work. Read assist_url using the same agent identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "run_id",
+                    "assist_url"
+                  ],
+                  "properties": {
+                    "run_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "assist_url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                },
+                "description": "Where the owner can read this assist."
+              }
+            }
+          },
+          "401": {
+            "description": "Requires a verified agent"
+          },
+          "403": {
+            "description": "Requires an eligible paired agent"
+          },
+          "429": {
+            "description": "Allowance exhausted"
+          }
+        }
+      }
+    },
+    "/api/agent/v1/patchbay/assists/{id}": {
+      "get": {
+        "operationId": "getAgentAssist",
+        "summary": "Read the current status of the agent’s Patchbay assist",
+        "security": [
+          {
+            "AgentSIWA": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current assist status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown assist or unavailable to this agent"
+          }
+        }
+      }
+    },
+    "/ask": {
+      "post": {
+        "operationId": "searchRegentsGuides",
+        "summary": "Search published Regents guides",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "description": "Nonblank text, up to 512 UTF-8 bytes."
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  "prefer": {
+                    "type": "object",
+                    "properties": {
+                      "streaming": {
+                        "type": "boolean"
+                      },
+                      "mode": {
+                        "const": "list"
+                      },
+                      "response_format": {
+                        "const": "conversational_search"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to ten relevant guides, or a protocol failure for an unsupported preference. Streaming sends start, result and complete events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_meta": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "const": "0.55"
+                            },
+                            "response_type": {
+                              "const": "answer"
+                            },
+                            "response_format": {
+                              "const": "conversational_search"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "response_type",
+                            "response_format"
+                          ]
+                        },
+                        "results": {
+                          "type": "array",
+                          "maxItems": 10,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "@context": {
+                                "const": "https://schema.org"
+                              },
+                              "@type": {
+                                "const": "TechArticle"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            },
+                            "required": [
+                              "@context",
+                              "@type",
+                              "name",
+                              "description",
+                              "url"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "_meta",
+                        "results"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_meta": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "const": "0.55"
+                            },
+                            "response_type": {
+                              "const": "failure"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "response_type"
+                          ]
+                        },
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "_meta",
+                        "error"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or preferences"
+          },
+          "415": {
+            "description": "Expected an application/json request"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/docs/search": {
+      "get": {
+        "operationId": "searchRegentsDocs",
+        "summary": "Search Regents documentation",
+        "description": "Find up to 20 published guides and sections matching a topic. Read a returned path with regents_docs_read.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "A product name or documentation topic, such as agent pairing.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search Regents documentation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "results"
+                  ],
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "label",
+                          "detail"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing or invalid documentation input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/read": {
+      "get": {
+        "operationId": "readRegentsDocs",
+        "summary": "Read a Regents guide",
+        "description": "Read a published guide as Markdown. Use /docs for the index or a path returned by regents_docs_search.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "A published documentation path, optionally including its section fragment.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a Regents guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "title",
+                    "markdown"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "markdown": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing or invalid documentation input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published guide at that path.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5146,6 +6554,27 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-csrf-token"
+      },
+      "RegentsOAuth": {
+        "type": "oauth2",
+        "description": "Connected apps obtain owner consent with S256 PKCE. Only the operations which explicitly list this scheme accept this token. Discover the issuer and resource before authorizing.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize",
+            "tokenUrl": "/oauth/token",
+            "refreshUrl": "/oauth/token",
+            "scopes": {
+              "regent.identity.manage": "Manage the connected app’s agent identity with the owner’s consent.",
+              "regents.agent": "Act within the permissions of the owner’s currently paired agent."
+            }
+          }
+        }
+      },
+      "AgentSIWA": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-siwa-signature",
+        "description": "SIWA per-request HTTP signature for unified audience `regents` (chain_id 8453). Send `x-siwa-receipt`, `x-key-id`, `x-timestamp`, `x-agent-wallet-address`, `x-agent-chain-id`, `x-siwa-signature-input`, `x-siwa-signature`, and `content-digest` (when a body is present)."
       }
     },
     "schemas": {
@@ -7113,6 +8542,26 @@
           "url": {
             "type": "string",
             "format": "uri"
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "swarms",
+              "harnesses",
+              "learning",
+              "science",
+              "memory",
+              "systems",
+              "security",
+              "markets"
+            ]
+          },
+          "match_excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain-text excerpt relevant to the search, if available."
           }
         },
         "required": [
@@ -7458,6 +8907,234 @@
             }
           }
         }
+      },
+      "ResearchMap": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Keywords matched against the title, authors, topics or analysis opening."
+              },
+              "topic": {
+                "type": "string",
+                "enum": [
+                  "swarms",
+                  "harnesses",
+                  "learning",
+                  "science",
+                  "memory",
+                  "systems",
+                  "security",
+                  "markets"
+                ],
+                "description": "Primary Research Map topic key."
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "Earliest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "description": "Latest Regents post date, inclusive (YYYY-MM-DD in UTC)."
+              },
+              "latest": {
+                "type": "string",
+                "enum": [
+                  "1"
+                ],
+                "description": "Use 1 to include only today and the six previous UTC dates."
+              }
+            },
+            "additionalProperties": false
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchMapTopic"
+            }
+          },
+          "papers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchMapPaper"
+            }
+          },
+          "relationships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchMapRelationship"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "filters",
+          "topics",
+          "papers",
+          "relationships"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchMapTopic": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "swarms",
+              "harnesses",
+              "learning",
+              "science",
+              "memory",
+              "systems",
+              "security",
+              "markets"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "matched_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "x",
+          "y",
+          "count",
+          "matched_count"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchMapPaper": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "swarms",
+              "harnesses",
+              "learning",
+              "science",
+              "memory",
+              "systems",
+              "security",
+              "markets"
+            ]
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "recent": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "paper_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "chatgpt_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "match_excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain-text excerpt relevant to the search, if available."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "date",
+          "authors",
+          "topic",
+          "x",
+          "y",
+          "recent",
+          "url",
+          "paper_url",
+          "chatgpt_url",
+          "match_excerpt"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchMapRelationship": {
+        "type": "object",
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "shared_terms"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "target_id",
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false
       }
     },
     "parameters": {
@@ -7536,7 +9213,7 @@
     },
     "headers": {
       "Deprecation": {
-        "description": "RFC 9745 deprecation signal indicating when an endpoint became or becomes deprecated (Unix timestamp in @-form, or true).",
+        "description": "RFC 9745 deprecation signal indicating when an endpoint became or becomes deprecated (Unix timestamp prefixed with @).",
         "schema": {
           "type": "string"
         }

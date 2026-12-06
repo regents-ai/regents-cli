@@ -48,6 +48,8 @@ def browser_command(platforms: list[Platform]) -> click.Command:
     sites = _site_map(platforms)
     default_site = "regents" if "regents" in sites else sorted(sites)[0]
 
+    public_sites = ", ".join(s for s in sorted(sites) if s != "ash-template")
+
     @click.command(
         "browser",
         help="A site's pages and the tools each page offers, for your agent host. Add it to your "
@@ -62,9 +64,10 @@ def browser_command(platforms: list[Platform]) -> click.Command:
         "--site",
         default=default_site,
         show_default=True,
+        metavar="SITE",
         type=click.Choice(sorted(sites)),
         callback=lambda _ctx, _param, value: canonical_site(value),
-        help="The site (defaults to regents for unified regents.sh).",
+        help=f"Site ({public_sites}; defaults to regents for unified regents.sh).",
     )
     @click.option("--show-browser", is_flag=True, help="Show the browser window.")
     def run(site: str, base_url: str | None, show_browser: bool) -> None:
@@ -93,6 +96,8 @@ def mcp_command(platforms: list[Platform]) -> click.Command:
     sites = _site_map(platforms)
     default_site = "regents" if "regents" in sites else sorted(sites)[0]
 
+    public_sites = ", ".join(s for s in sorted(sites) if s != "ash-template")
+
     @click.command(
         "mcp",
         help="A site's hosted MCP server, for your agent host. Add it to your agent host as a "
@@ -106,9 +111,10 @@ def mcp_command(platforms: list[Platform]) -> click.Command:
         "--site",
         default=default_site,
         show_default=True,
+        metavar="SITE",
         type=click.Choice(sorted(sites)),
         callback=lambda _ctx, _param, value: canonical_site(value),
-        help="The site (defaults to regents for unified regents.sh/mcp).",
+        help=f"Site ({public_sites}; defaults to regents for unified regents.sh/mcp).",
     )
     def run(site: str, base_url: str | None) -> None:
         ready_to_proxy()

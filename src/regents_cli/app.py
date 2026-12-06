@@ -60,6 +60,9 @@ Check one product's reads and sign-in:
 Get this machine ready to run a Techtree Climb:
     regents techtree setup
 
+Inspect deterministic local security defense recipes (offline git repo workflow):
+    regents defend recipes
+
 Give your agent host regents.sh's page tools, or its unified hosted MCP server, signed with
 your agent key; add either as a local MCP server:
     regents browser

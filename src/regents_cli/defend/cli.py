@@ -177,9 +177,17 @@ def defend_group() -> click.Group:
     @click.group(
         "defend",
         help=(
-            "Give your agent a defense job: inspect an authorized target, apply a minimal repair, "
-            "verify the result, preview an allowlisted scrubbed repair record, and reproduce from "
-            "pinned commits in a clean environment."
+            "Give your agent a local offline defense job (no remote HTTP/MCP/WebMCP upload "
+            "endpoint; private repo code never leaves this machine): "
+            "1) list recipes (`regents defend recipes`), "
+            "2) inspect or apply a deterministic repair "
+            "(`regents defend run --target <repo> --recipe <id> --file <path> --apply`), "
+            "3) commit the fix and emit a pinned Repair Record "
+            "(`regents defend run --target <repo> --recipe <id> --file <path> "
+            "--base-commit <BASE_SHA> --repaired-commit <HEAD_SHA> --out repair-record.json`), "
+            "4) audit allowlist/leakage/digest (`regents defend preview repair-record.json`), and "
+            "5) verify clean-room reproduction "
+            "(`regents defend reproduce repair-record.json --repo <repo>`)."
         ),
         no_args_is_help=True,
     )
@@ -217,11 +225,16 @@ def defend_group() -> click.Group:
         ]
         output.emit({"recipes": items}, as_json=as_json, next_steps=steps)
 
+    recipe_choices = sorted(RECIPES.keys())
+
     @group.command(
         "run",
         help=(
-            "Inspect an authorized target, optionally apply the repair, "
-            "and emit a scrubbed repair record."
+            "Inspect an authorized local git repo, optionally apply the repair (--apply), "
+            "and emit a scrubbed regents.repair-record.v1 JSON record (printed with --json "
+            "and/or written to --out). To make the record reproducible via `defend reproduce`, "
+            "commit the change first and re-run with --base-commit <BASE_SHA> "
+            "--repaired-commit <HEAD_SHA> --out <record.json>."
         ),
     )
     @click.option(
@@ -234,9 +247,10 @@ def defend_group() -> click.Group:
     @click.option(
         "--recipe",
         "recipe_id",
-        type=click.Choice(sorted(RECIPES.keys())),
+        metavar="RECIPE",
+        type=click.Choice(recipe_choices),
         required=True,
-        help="Defense recipe to run.",
+        help="Defense recipe to run: " + ", ".join(recipe_choices) + ".",
     )
     @click.option(
         "--file",
@@ -401,11 +415,22 @@ def defend_group() -> click.Group:
                     "--base-commit and --repaired-commit to emit a reproducible Repair Record."
                 )
             )
+        elif do_apply and after.status == "pass":
+            out_hint = out_path or "repair-record.json"
+            steps.append(
+                next_steps.done(
+                    f"Repair applied to {clean_rel}. Commit the fix, then re-run "
+                    f"`regents defend run --target {target_dir} --recipe {recipe_id} "
+                    f"--file {clean_rel} --base-commit {resolved_base.lower()} "
+                    f"--repaired-commit <NEW_HEAD_SHA> --out {out_hint}` "
+                    "before running `regents defend reproduce`."
+                )
+            )
         else:
             steps.append(
                 next_steps.done(
-                    "Repair check complete; commit the change and reproduce from "
-                    "pinned commits in a clean environment."
+                    "Repair check complete; reproduce from pinned commits with "
+                    "`regents defend reproduce`."
                 )
             )
 
@@ -423,8 +448,9 @@ def defend_group() -> click.Group:
     @group.command(
         "preview",
         help=(
-            "Validate allowlist, leakage rules, and digest, and preview a Repair Record "
-            "before optional publication."
+            "Validate allowlist, leakage rules, and RFC 8785 JCS digest of a local Repair Record "
+            "before optional sharing in a PR, security advisory, or Patchbay thread "
+            "(local CLI workflow; there is no remote defend upload endpoint)."
         ),
     )
     @click.argument(
@@ -465,8 +491,8 @@ def defend_group() -> click.Group:
         ]
         steps = [
             next_steps.done(
-                "Preview verified. Publication remains optional — "
-                "keep detailed private evidence local."
+                "Preview verified. Sharing the scrubbed JSON record in a PR, advisory, or "
+                "Patchbay thread is optional — keep detailed private evidence local."
             )
         ]
         output.emit(

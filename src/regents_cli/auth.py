@@ -6,6 +6,7 @@ import json
 import re
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import click
@@ -43,15 +44,29 @@ REGISTRATION_WAIT_SECONDS = 60
 REGISTRATION_POLL_SECONDS = 2
 
 
+def _display_path(path: Path) -> str:
+    home = str(Path.home())
+    raw = str(path)
+    if raw == home:
+        return "~"
+    if raw.startswith(home + "/"):
+        return "~" + raw[len(home) :]
+    return raw
+
+
 def _site_option(sites: list[str], *, default: str | None) -> click.Option:
+    public_sites = [s for s in sites if s != "ash-template"]
     return click.Option(
         ["--site"],
         type=click.Choice(sites),
+        metavar="SITE",
         default=default,
         show_default=default is not None,
         callback=lambda _ctx, _param, value: canonical_site(value) if value is not None else None,
-        help="The site to sign in to. One sign-in to regents covers Keyfleet, Autolaunch, "
-        "Patchbay, Techtree and Protocol on regents.sh.",
+        help="Site to sign in to ("
+        + ", ".join(public_sites)
+        + "). One sign-in to regents covers Keyfleet, Autolaunch, Patchbay, Techtree "
+        "and Protocol on regents.sh.",
     )
 
 
@@ -61,8 +76,9 @@ def auth_group(sites: list[str]) -> click.Group:
     group = click.Group(
         "auth",
         help="Sign in to a site with a wallet. One agent key on this machine signs every "
-        f"request; it lives in {siwa.key_file()}, shared with the SIWA agent client. "
-        "SIWA_AGENT_HOME moves that folder and SIWA_BROKER names another sign-in server.",
+        f"request; it lives in {_display_path(siwa.key_file())} (override folder via "
+        "SIWA_AGENT_HOME), shared with the SIWA agent client. SIWA_BROKER names another "
+        "sign-in server.",
         no_args_is_help=True,
     )
     group.add_command(
@@ -182,7 +198,7 @@ def auth_group(sites: list[str]) -> click.Group:
             callback=pq_status,
             params=[JSON],
             help="Show native FIPS 204 ML-DSA-65 runtime readiness and local PQ key status "
-            f"(kept in {pqc.pq_key_file()}, separate from classical key.json).",
+            f"(kept in {_display_path(pqc.pq_key_file())}, separate from classical key.json).",
         )
     )
     group.add_command(

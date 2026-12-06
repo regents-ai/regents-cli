@@ -6,6 +6,7 @@ and flags fill the route's path, query and body, and the answer prints the share
 
 from __future__ import annotations
 
+import functools
 import json
 import mimetypes
 import re
@@ -14,6 +15,7 @@ import threading
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import replace
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -175,6 +177,29 @@ def holds(group: click.Group, public: set[str]) -> str:
     return line[:1].upper() + line[1:]
 
 
+@functools.cache
+def _webmcp_display_names(platform_name: str) -> dict[str, str]:
+    folder = files("regents_cli.platforms") / platform_name
+    manifest_file = folder / "tool_manifest.json"
+    if not manifest_file.is_file():
+        return {}
+    mapping: dict[str, str] = {}
+    sources = [
+        manifest_file,
+        *sorted(
+            (p for p in folder.iterdir() if p.is_file() and p.name.endswith("_tools.json")),
+            key=lambda p: p.name,
+        ),
+    ]
+    for src in sources:
+        for tool in json.loads(src.read_text("utf-8")).get("tools", []):
+            name = tool.get("name")
+            webmcp = (tool.get("interfaces") or {}).get("webmcp")
+            if isinstance(name, str) and isinstance(webmcp, str) and webmcp:
+                mapping.setdefault(name, webmcp)
+    return mapping
+
+
 def build_command(platform: Platform, command: Command) -> click.Command:
     params: list[click.Parameter] = [
         click.Argument(
@@ -203,7 +228,8 @@ def build_command(platform: Platform, command: Command) -> click.Command:
     ]
     help_text = command.description
     if command.webmcp is not None:
-        help_text += f"\n\nSame as the WebMCP tool {command.webmcp} on {platform.host}."
+        display_webmcp = _webmcp_display_names(platform.name).get(command.webmcp, command.webmcp)
+        help_text += f"\n\nSame as the WebMCP tool {display_webmcp} on {platform.host}."
     if command.stream:
         params.append(
             click.Option(

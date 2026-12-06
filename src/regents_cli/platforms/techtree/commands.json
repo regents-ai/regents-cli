@@ -113,8 +113,216 @@
       "webmcp": "techtree_orders_show"
     },
     {
+      "command": "orders trace <id>",
+      "description": "Download the customer-safe released run trace JSON for one delivered Techtree Uplift Factory order.",
+      "operation_id": "downloadTechtreeOrderTrace",
+      "method": "GET",
+      "path": "/api/v1/techtree/account/orders/{id}/trace",
+      "authority": "paired_agent",
+      "effect": "read",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "webmcp": "techtree_orders_trace"
+    },
+    {
+      "command": "orders create-skills-promo",
+      "operation_id": "createTechtreeSkillsPromo",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/skills-promo",
+      "description": "Upload a Skill archive to start an at-cost Skills promotion order. Archive must hold SKILL.md and >= 3 cases/<id>.json files (each containing ONLY {\"prompt\", \"answer\", \"wrong\"}). Card payment happens on order_url in the owner's browser.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_create_skills_promo",
+      "stdin_fields": [
+        {
+          "field": "material_archive_base64",
+          "type": "string",
+          "description": "Base64 of a .tar.gz archive up to 5 MiB holding SKILL.md and >= 3 cases/<id>.json files (each with exact keys {\"prompt\": \"...\", \"answer\": \"...\", \"wrong\": \"...\"}).",
+          "required": true
+        },
+        {
+          "field": "request_id",
+          "type": "string",
+          "description": "Optional client UUID for idempotent retries.",
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "orders plan-adoption <id>",
+      "operation_id": "planTechtreeOrderAdoption",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/{id}/adoption-plan",
+      "description": "Save pre-run adoption commitments (workflow, setup, owner, and target result) on an open pilot order across any lane.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_plan_adoption",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "stdin_fields": [
+        {
+          "field": "adoption_workflow",
+          "type": "string",
+          "description": "Recurring workflow or gate that uses the deliverable.",
+          "required": true
+        },
+        {
+          "field": "adoption_setup",
+          "type": "string",
+          "description": "Agent harness, runtime, and model setup.",
+          "required": true
+        },
+        {
+          "field": "adoption_owner",
+          "type": "string",
+          "description": "Person or team responsible for installing the result.",
+          "required": true
+        },
+        {
+          "field": "adoption_target",
+          "type": "string",
+          "description": "Measurable result needed before adopting the deliverable.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "command": "orders report-adoption <id>",
+      "operation_id": "reportTechtreeOrderAdoption",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/{id}/adoption-report",
+      "description": "Record post-delivery adoption status and optional next-job trigger on a delivered pilot order across any lane.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_report_adoption",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "stdin_fields": [
+        {
+          "field": "adoption_status",
+          "type": "string",
+          "description": "Adoption outcome: revised, test, or none.",
+          "required": true
+        },
+        {
+          "field": "return_trigger",
+          "type": "string",
+          "description": "Optional event that would prompt another run, such as a model upgrade or new failure.",
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "orders authorize-payment <id>",
+      "operation_id": "authorizeTechtreePilotPayment",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/{id}/authorize-payment",
+      "description": "Submit the paying wallet’s signed USDC authorization for the exact invoice amount.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_authorize_payment",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "stdin_fields": [
+        {
+          "field": "signature",
+          "type": "string",
+          "description": "Wallet signature for the payment terms on this order.",
+          "required": true
+        },
+        {
+          "field": "valid_before",
+          "type": "string",
+          "description": "The validBefore timestamp from the signed terms.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "command": "orders submit-materials <id>",
+      "operation_id": "submitTechtreePilotMaterials",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/{id}/materials",
+      "description": "Upload or replace the benchmark archive for an issued pilot invoice before the run starts.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_submit_materials",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "stdin_fields": [
+        {
+          "field": "material_archive_base64",
+          "type": "string",
+          "description": "Base64 of a .tar.gz archive up to 5 MiB.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "command": "orders confirm-payment <id>",
+      "operation_id": "confirmTechtreePilotPayment",
+      "method": "POST",
+      "path": "/api/v1/techtree/account/orders/{id}/confirm-payment",
+      "description": "Confirm the sponsored payment for this order using its transaction receipt.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_orders_confirm_payment",
+      "arguments": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "in": "path",
+          "field": "id",
+          "description": "The order UUID from orders list."
+        }
+      ],
+      "stdin_fields": [
+        {
+          "field": "transaction_hash",
+          "type": "string",
+          "description": "Hash of the confirmed USDC payment.",
+          "required": true
+        }
+      ]
+    },
+    {
       "command": "orders cancel <id>",
-      "description": "Cancel an unpaid Techtree Uplift Factory order in state requested, checking, or quoted.",
+      "description": "Cancel an unpaid factory order, including a factory invoice awaiting payment.",
       "operation_id": "cancelTechtreeOrder",
       "method": "POST",
       "path": "/api/v1/techtree/account/orders/{id}/cancel",
@@ -303,6 +511,46 @@
       "effect": "read"
     },
     {
+      "command": "experiments list",
+      "description": "List verified Techtree Uplift Factory experiments across all six lanes (models, environments, evals, skills, forecasting, model_climb) with structured condition, diff, result, and rerun comparisons.",
+      "operation_id": "listTechtreeExperiments",
+      "webmcp": "techtree_experiments",
+      "method": "GET",
+      "path": "/api/v1/techtree/experiments",
+      "authority": "public",
+      "effect": "read",
+      "flags": [
+        {
+          "name": "lane",
+          "type": "string",
+          "in": "query",
+          "field": "lane",
+          "description": "Filter by uplift lane (models, environments, evals, skills, forecasting, model_climb, or all)."
+        },
+        {
+          "name": "verdict",
+          "type": "string",
+          "in": "query",
+          "field": "verdict",
+          "description": "Filter by experiment verdict (improved, verified, mixed, or all)."
+        },
+        {
+          "name": "track",
+          "type": "string",
+          "in": "query",
+          "field": "track",
+          "description": "Filter by track (core_factory, post_crypto, or all)."
+        },
+        {
+          "name": "q",
+          "type": "string",
+          "in": "query",
+          "field": "q",
+          "description": "Free-text search over title, model, dataset, or verification receipt."
+        }
+      ]
+    },
+    {
       "command": "bootstrap",
       "description": "Read Techtree CLI bootstrap and install metadata for the active release channel.",
       "operation_id": "getTechtreeBootstrap",
@@ -431,6 +679,30 @@
       "required_one_of": [
         "file",
         "document"
+      ]
+    },
+    {
+      "command": "model-climb submit",
+      "operation_id": "submitModelClimbReport",
+      "method": "POST",
+      "path": "/api/v1/techtree/model-climb/reports",
+      "description": "Verify and store a signed private Model Climb proof report for the current paired owner.",
+      "authority": "paired_agent",
+      "effect": "write",
+      "webmcp": "techtree_model_climb_submit",
+      "stdin_fields": [
+        {
+          "field": "proof",
+          "type": "object",
+          "required": true,
+          "description": "Signed Model Climb proof JSON object."
+        },
+        {
+          "field": "idempotency_key",
+          "type": "string",
+          "required": false,
+          "description": "Optional retry key (1-255 chars; defaults to proof report_digest)."
+        }
       ]
     }
   ]

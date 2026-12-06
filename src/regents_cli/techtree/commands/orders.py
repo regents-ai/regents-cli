@@ -308,6 +308,10 @@ def _prepare_send_command(
     company: str | None,
     contact_name: str | None,
     contact_email: str | None,
+    adoption_workflow: str | None,
+    adoption_setup: str | None,
+    adoption_owner: str | None,
+    adoption_target: str | None,
     mode: str,
     auto_deliver: bool,
     max_gpu_cents: int,
@@ -334,6 +338,10 @@ def _prepare_send_command(
         *(["--company", company] if company else []),
         *(["--contact-name", contact_name] if contact_name else []),
         *(["--contact-email", contact_email] if contact_email else []),
+        *(["--adoption-workflow", adoption_workflow] if adoption_workflow else []),
+        *(["--adoption-setup", adoption_setup] if adoption_setup else []),
+        *(["--adoption-owner", adoption_owner] if adoption_owner else []),
+        *(["--adoption-target", adoption_target] if adoption_target else []),
         "--mode",
         mode,
         "--auto-deliver" if auto_deliver else "--no-auto-deliver",
@@ -362,6 +370,10 @@ def create_order(
     company: str | None,
     contact_name: str | None,
     contact_email: str | None,
+    adoption_workflow: str | None,
+    adoption_setup: str | None,
+    adoption_owner: str | None,
+    adoption_target: str | None,
     mode: str,
     auto_deliver: bool,
     max_gpu_cents: int,
@@ -394,6 +406,14 @@ def create_order(
         body["customer_contact_name"] = contact_name
     if contact_email:
         body["customer_contact_email"] = contact_email
+    if adoption_workflow:
+        body["adoption_workflow"] = adoption_workflow
+    if adoption_setup:
+        body["adoption_setup"] = adoption_setup
+    if adoption_owner:
+        body["adoption_owner"] = adoption_owner
+    if adoption_target:
+        body["adoption_target"] = adoption_target
 
     if materials is not None:
         raw, _digest, _size = pack_materials(materials)
@@ -423,6 +443,10 @@ def create_order(
                 company=company,
                 contact_name=contact_name,
                 contact_email=contact_email,
+                adoption_workflow=adoption_workflow,
+                adoption_setup=adoption_setup,
+                adoption_owner=adoption_owner,
+                adoption_target=adoption_target,
                 mode=mode,
                 auto_deliver=auto_deliver,
                 max_gpu_cents=max_gpu_cents,
@@ -499,6 +523,22 @@ ORDERS.add_command(
             click.Option(["--company"], help="Customer company name."),
             click.Option(["--contact-name"], help="Customer contact name."),
             click.Option(["--contact-email"], help="Customer contact email."),
+            click.Option(
+                ["--adoption-workflow"],
+                help="Optional pre-run adoption plan: recurring workflow using the deliverable.",
+            ),
+            click.Option(
+                ["--adoption-setup"],
+                help="Optional pre-run adoption plan: agent harness, runtime, and model setup.",
+            ),
+            click.Option(
+                ["--adoption-owner"],
+                help="Optional pre-run adoption plan: person or team installing the result.",
+            ),
+            click.Option(
+                ["--adoption-target"],
+                help="Optional pre-run adoption plan: measurable bar needed before adopting.",
+            ),
             click.Option(
                 ["--mode"],
                 type=click.Choice(_MODES),
