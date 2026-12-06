@@ -313,6 +313,8 @@ def _prepare_send_command(
     adoption_setup: str | None,
     adoption_owner: str | None,
     adoption_target: str | None,
+    adoption_failure_cost: str | None,
+    adoption_blocker: str | None,
     mode: str,
     auto_deliver: bool,
     max_gpu_cents: int,
@@ -343,6 +345,8 @@ def _prepare_send_command(
         *(["--adoption-setup", adoption_setup] if adoption_setup else []),
         *(["--adoption-owner", adoption_owner] if adoption_owner else []),
         *(["--adoption-target", adoption_target] if adoption_target else []),
+        *(["--adoption-failure-cost", adoption_failure_cost] if adoption_failure_cost else []),
+        *(["--adoption-blocker", adoption_blocker] if adoption_blocker else []),
         "--mode",
         mode,
         "--auto-deliver" if auto_deliver else "--no-auto-deliver",
@@ -375,6 +379,8 @@ def create_order(
     adoption_setup: str | None,
     adoption_owner: str | None,
     adoption_target: str | None,
+    adoption_failure_cost: str | None,
+    adoption_blocker: str | None,
     mode: str,
     auto_deliver: bool,
     max_gpu_cents: int,
@@ -415,6 +421,10 @@ def create_order(
         body["adoption_owner"] = adoption_owner
     if adoption_target:
         body["adoption_target"] = adoption_target
+    if adoption_failure_cost:
+        body["adoption_failure_cost"] = adoption_failure_cost
+    if adoption_blocker:
+        body["adoption_blocker"] = adoption_blocker
 
     if materials is not None:
         raw, _digest, _size = pack_materials(materials)
@@ -448,6 +458,8 @@ def create_order(
                 adoption_setup=adoption_setup,
                 adoption_owner=adoption_owner,
                 adoption_target=adoption_target,
+                adoption_failure_cost=adoption_failure_cost,
+                adoption_blocker=adoption_blocker,
                 mode=mode,
                 auto_deliver=auto_deliver,
                 max_gpu_cents=max_gpu_cents,
@@ -632,6 +644,14 @@ ORDERS.add_command(
             click.Option(
                 ["--adoption-target"],
                 help="Optional pre-run adoption plan: measurable bar needed before adopting.",
+            ),
+            click.Option(
+                ["--adoption-failure-cost"],
+                help="Optional pre-run adoption plan: cost or impact when this workflow fails.",
+            ),
+            click.Option(
+                ["--adoption-blocker"],
+                help="Optional pre-run adoption plan: known review or operational blocker.",
             ),
             click.Option(
                 ["--mode"],
