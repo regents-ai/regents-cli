@@ -32,19 +32,19 @@ Every tool name, description, and JSON Schema is fetched live from `https://rege
 
 | Command | Purpose |
 | --- | --- |
-| `regents auth login \| status \| logout \| register \| accept-world-id \| pq-status \| pq-enroll` | Local SIWA v2/v3 (EIP-191 + FIPS 204 ML-DSA-65) wallet identity, Touch ID passkey lock, ERC-8004 registration, and World ID acceptance |
-| `regents pair` | Pair this agent with a person's Regents account via stdin JSON or hidden terminal prompt |
-| `regents whoami` | Show the active agent wallet and pairing status |
+| `regents auth login \| status \| logout \| register \| accept-world-id \| pq-status \| pq-enroll` | Local SIWA v2/v3 (EIP-191 + FIPS 204 ML-DSA-65) wallet identity for `regents` (`regents.sh`) and separately for `chainagent` (`chainagent.ai`), Touch ID passkey lock, ERC-8004 registration, and World ID acceptance |
+| `regents pair [--site regents\|chainagent]` | Pair this agent with a person's Regents or Chainagent account via stdin JSON or hidden terminal prompt |
+| `regents whoami [--site regents\|chainagent]` | Show the active agent wallet and pairing status |
 | `regents doctor` | Read-only check of local keys, PQ readiness, extras, plugins, live `/api/v1/health`, and `/mcp/server-card` |
-| `regents tools [--scope ...] [--search ...] [--schema <tool>]` | Discover live hosted MCP tools and schemas across `unified`, `docs`, `autolaunch`, `keyfleet`, `patchbay`, `patchbay-public`, `techtree`, and `workspace` |
+| `regents tools [--scope ...] [--search ...] [--schema <tool>]` | Discover live hosted MCP tools and schemas across `regents.sh` (`unified`, `docs`, `autolaunch`, `keyfleet`, `patchbay`, `patchbay-public`, `techtree`, `workspace`) and `chainagent.ai` (`chainagent-docs`, `chainagent-research`, `chainagent`) |
 | `regents call <tool> [--scope ...] [-a key=val ...] [--send]` | Call any live hosted MCP tool; add `--send` to sign & broadcast returned Base transactions |
 | `regents overview [--product ...]` | Unified cross-product account status across Keyfleet, Autolaunch, Patchbay, and Techtree |
 | `regents brief` | Fetch the paired account's daily return brief |
 | `regents feed [--wake claude\|codex]` | Live SIWA-signed Keyfleet Server-Sent Events stream with `Last-Event-ID` reconnect |
 | `regents tx send` | Sign and broadcast prepared Base `{chain_id, transactions}` JSON from stdin |
-| `regents mcp [--scope ...]` | Local stdio MCP bridge signing requests to `/mcp` or `/mcp/<scope>` for Claude Code, Codex, Cursor, Antigravity, or Hermes |
-| `regents browser [--show-browser]` | Local sandboxed Chromium WebMCP signer backed by live `/api/v1/*/capabilities` manifests |
-| `regents defend recipes \| run \| preview \| reproduce` | Offline local security and Post-Math hardening recipes with allowlisted Repair Records |
+| `regents mcp [--scope ...]` | Local stdio MCP bridge signing requests to `/mcp` or `/mcp/<scope>` on `regents.sh` or `chainagent.ai` (separate SIWA audiences; never reuses a `regents` receipt on `chainagent.ai`) |
+| `regents browser [--site regents\|chainagent] [--show-browser]` | Local sandboxed Chromium WebMCP signer backed by live capability manifests |
+| `regents defend recipes \| run \| preview \| reproduce` | Offline local security and Post-Math hardening recipes with allowlisted Repair Records (`repair_effective` separated from `recorded_check_reproduced`) |
 | `regents techtree ...` *(optional plugin)* | Provided by `regents-techtree` via the `regents_cli.plugins` entry point |
 
 ## Quick start

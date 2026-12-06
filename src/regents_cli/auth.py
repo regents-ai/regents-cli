@@ -22,11 +22,11 @@ from regents_cli.errors import (
 from regents_cli.http import Request, data_with, read_stdin, send
 from regents_cli.next_steps import Step, done, human, pair_first, run, run_piped
 from regents_cli.site import (
+    AUTH_SITES,
     DEFAULT_TIMEOUT_MS,
     SITE,
-    SITE_ALIASES,
     canonical_site,
-    resolve_origin,
+    resolve_site_origin,
 )
 
 TIMEOUT = click.Option(
@@ -60,13 +60,13 @@ def _site_option(sites: list[str], *, default: str | None) -> click.Option:
         default=default,
         show_default=default is not None,
         callback=lambda _ctx, _param, value: canonical_site(value) if value is not None else None,
-        help="The site to sign in to. One sign-in to regents covers Keyfleet, Autolaunch, "
-        "Patchbay, Techtree and Protocol on regents.sh.",
+        help="The site to sign in to (`regents` covers Keyfleet, Autolaunch, Patchbay, "
+        "Techtree and Protocol on regents.sh; `chainagent` signs in separately to chainagent.ai).",
     )
 
 
 def auth_group(sites: list[str] | None = None) -> click.Group:
-    choices = sorted(set(sites) if sites else set(SITE_ALIASES))
+    choices = sorted(set(sites) if sites else set(AUTH_SITES))
     default_site = SITE if SITE in choices else choices[0]
     site = _site_option(choices, default=default_site)
     group = click.Group(
@@ -266,11 +266,15 @@ def login(
 
 
 def after_sign_in(site: str, as_json: bool) -> list[Step]:
-    """Signed in: check pairing via `regents whoami`, then read the unified overview."""
+    """Signed in: check pairing via `regents whoami`, then read the unified overview or MCP."""
+    whoami_cmd = ["regents", "whoami"]
+    if site != SITE:
+        whoami_cmd += ["--site", site]
+    whoami_cmd += _json(as_json)
     steps = [
         run(
-            ["regents", "whoami", *_json(as_json)],
-            "Check whether this agent is paired to a person's account.",
+            whoami_cmd,
+            f"Check whether this agent is paired to a person's account on {site}.",
         )
     ]
     if site == SITE:
@@ -279,6 +283,13 @@ def after_sign_in(site: str, as_json: bool) -> list[Step]:
                 ["regents", "overview", *_json(as_json)],
                 "Once paired, read the unified account overview across Keyfleet, Autolaunch, "
                 "Patchbay and Techtree.",
+            )
+        )
+    else:
+        steps.append(
+            run(
+                ["regents", "tools", "--scope", site, *_json(as_json)],
+                f"List live {site} MCP tools using this {site} sign-in.",
             )
         )
     return steps
@@ -292,7 +303,7 @@ def status(
     as_json: bool, timeout_ms: int, site: str | None = None, base_url: str | None = None
 ) -> None:
     target_site = canonical_site(site) if site is not None else SITE
-    origin = resolve_origin(base_url)
+    origin = resolve_site_origin(target_site, base_url)
     key = siwa.load_key()
     receipts = siwa.receipts()
     found: dict[str, Any] = {}

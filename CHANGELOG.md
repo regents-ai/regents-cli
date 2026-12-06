@@ -3,6 +3,14 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## 2.0.1 — 2026-12-06
+
+First-class live Chainagent support and Regents Defend safety/honesty hardening:
+
+- **Live Chainagent MCP & SIWA support (zero static contracts):** Added `chainagent-docs` (`https://chainagent.ai/mcp/docs`), `chainagent-research` (`https://chainagent.ai/mcp/research`), and SIWA-signed `chainagent` (`https://chainagent.ai/mcp`) scopes to `regents tools`, `regents call`, and `regents mcp`, plus `--site chainagent` on `regents auth login|status|logout`, `regents whoami`, `regents pair`, and `regents browser`. Keeps the `chainagent` origin and SIWA audience strictly isolated from `regents` (a `regents` receipt is never sent to `chainagent.ai`).
+- **Separated reproduction from repair effectiveness in `regents defend`:** `ReproductionReceipt` now explicitly records `recorded_check_reproduced`, `repair_effective` (`repaired_check_status == "pass"` and `repaired_findings == 0`), `exact_patch_reproduced`, `base_findings`, and `repaired_findings` (keeping existing fields for compatibility), and `RecordedCheck` records `cli_version` and `recipe_version`. A reproduced `fail -> fail` check is clearly flagged as `repair_effective: false` in JSON, panel, and `defend preview` output.
+- **Hardened `regents defend` target path resolution and dynamic leakage count:** `_resolve_target_file` now rejects absolute paths, `..` traversal, and symlinks anywhere inside `--target` on both explicit `--file` and default recipe files (fixing a symlink bypass when applying fixes to a default target like `Dockerfile`), reports `worktree_dirty` in `defend run`, and derives the leakage class count dynamically from `len(LEAKAGE_RULES)` (`15` named classes) with explicit scope qualification.
+
 ## 2.0.0 — 2026-12-06
 
 Hard cutover to a lean, zero-drift dynamic CLI backed directly by live `https://regents.sh` MCP and WebMCP discovery:

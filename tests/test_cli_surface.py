@@ -36,10 +36,10 @@ def test_root_command_surface_is_lean_and_complete(monkeypatch: pytest.MonkeyPat
     }
 
 
-def test_version_flag_outputs_2_0_0(capsys: pytest.CaptureFixture[str]) -> None:
+def test_version_flag_outputs_current_version(capsys: pytest.CaptureFixture[str]) -> None:
     code = app.main(["--version"])
     assert code == 0
-    assert capsys.readouterr().out.strip() == "regents 2.0.0"
+    assert capsys.readouterr().out.strip() == "regents 2.0.1"
 
 
 def test_techtree_stub_reports_plugin_not_installed(

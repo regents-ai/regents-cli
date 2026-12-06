@@ -34,9 +34,8 @@ from regents_cli.site import (
     DEFAULT_TIMEOUT_MS,
     MCP_SCOPES,
     SCOPE_NAMES,
-    SITE,
     McpScope,
-    resolve_origin,
+    resolve_scope_origin,
 )
 
 PROTOCOL_VERSION: Final = "2025-11-25"
@@ -55,20 +54,20 @@ class ListedTools:
 
 
 def _optional_siwa_headers(
-    request: Request, origin: str, timeout_ms: int, *, require_auth: bool
+    site: str, request: Request, origin: str, timeout_ms: int, *, require_auth: bool
 ) -> tuple[dict[str, str], bool]:
-    """Sign `request` with the local SIWA receipt when available; raise only when required."""
-    receipt = siwa.load_receipt(SITE)
+    """Sign `request` with the local SIWA receipt for `site` when available; never mix sites."""
+    receipt = siwa.load_receipt(site)
     key = siwa.load_key()
     if receipt is None or key is None or not receipt.signed_by(key):
         if require_auth:
-            current = siwa.current(SITE, timeout_ms)
-            siwa.signs_for(SITE, origin, timeout_ms)
+            current = siwa.current(site, timeout_ms)
+            siwa.signs_for(site, origin, timeout_ms)
             return siwa.sign(request, current, origin), True
         return {}, False
     if not receipt.fresh(siwa.RENEW_MARGIN_SECONDS):
-        receipt = siwa.sign_in_with_key(SITE, key, timeout_ms)
-    siwa.signs_for(SITE, origin, timeout_ms)
+        receipt = siwa.sign_in_with_key(site, key, timeout_ms)
+    siwa.signs_for(site, origin, timeout_ms)
     return siwa.sign(request, receipt, origin), True
 
 
@@ -139,7 +138,7 @@ def _rpc_post(
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     base_req = Request("POST", scope.path, raw_content=body)
     signed_headers, authenticated = _optional_siwa_headers(
-        base_req, origin, timeout_ms, require_auth=require_auth
+        scope.site, base_req, origin, timeout_ms, require_auth=require_auth
     )
     headers: dict[str, str] = {
         "accept": "application/json, text/event-stream",
@@ -167,10 +166,10 @@ def _rpc_post(
     if response.status_code == 401:
         raise CommandError(
             "auth_required",
-            f"{origin}{scope.path} requires a Regents sign-in.",
+            f"{origin}{scope.path} requires a {scope.site} sign-in.",
             exit_code=EXIT_AUTH,
             status=401,
-            next_steps=[sign_in(SITE)],
+            next_steps=[sign_in(scope.site)],
         )
     if not response.is_success:
         detail = _http_error_detail(response)
@@ -428,7 +427,8 @@ def tools_command() -> click.Command:
         timeout_ms: int,
         as_json: bool,
     ) -> None:
-        origin = resolve_origin(base_url)
+        chosen = MCP_SCOPES[scope]
+        origin = resolve_scope_origin(chosen, base_url)
         listed = list_tools(origin, scope, timeout_ms)
         if schema_tool is not None:
             match = next((t for t in listed.tools if t["name"] == schema_tool), None)
@@ -446,7 +446,7 @@ def tools_command() -> click.Command:
             }
             steps: list[Step] = []
             if listed.source == "server-card":
-                steps.append(sign_in(SITE))
+                steps.append(sign_in(chosen.site))
             steps.append(
                 run(
                     ["regents", "call", schema_tool, "--scope", scope],
@@ -472,7 +472,7 @@ def tools_command() -> click.Command:
         }
         steps = []
         if listed.source == "server-card":
-            steps.append(sign_in(SITE))
+            steps.append(sign_in(chosen.site))
         if filtered:
             sample = str(filtered[0]["name"])
             steps.append(
@@ -552,7 +552,7 @@ def call_command() -> click.Command:
         timeout_ms: int,
         as_json: bool,
     ) -> None:
-        origin = resolve_origin(base_url)
+        origin = resolve_scope_origin(MCP_SCOPES[scope], base_url)
         merged: dict[str, Any] = {}
         if json_input is not None:
             try:

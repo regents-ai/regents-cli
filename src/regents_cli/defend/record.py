@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import rfc8785
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -85,6 +85,9 @@ LEAKAGE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+
+#: Exact number of specified leakage classes (derived dynamically; never hardcode).
+LEAKAGE_RULE_COUNT: Final[int] = len(LEAKAGE_RULES)
 
 
 def _check_single_line_ascii(value: str, *, field_name: str, max_len: int) -> str:
@@ -155,6 +158,15 @@ class RecordedCheck(BaseModel):
     after_findings: int = Field(ge=0)
     summary: str = Field(min_length=1, max_length=200)
     observed_at: str
+    cli_version: str | None = None
+    recipe_version: str | None = None
+
+    @field_validator("cli_version", "recipe_version")
+    @classmethod
+    def _validate_version_tag(cls, value: str | None) -> str | None:
+        if value is not None:
+            return _check_single_line_ascii(value, field_name="recorded_check.version", max_len=40)
+        return None
 
     @field_validator("recipe_id", "check_kind")
     @classmethod
@@ -213,6 +225,20 @@ class ReproductionReceipt(BaseModel):
     reapply_matches_repaired: bool
     matches_recorded_check: bool
     observed_at: str
+    base_findings: int | None = Field(default=None, ge=0)
+    repaired_findings: int | None = Field(default=None, ge=0)
+    recorded_check_reproduced: bool | None = None
+    repair_effective: bool | None = None
+    exact_patch_reproduced: bool | None = None
+
+    @property
+    def is_repair_effective(self) -> bool:
+        """True only when the reproduced repaired commit actually yields a clean pass."""
+        if self.repair_effective is not None:
+            return self.repair_effective
+        if self.repaired_findings is not None:
+            return self.repaired_check_status == "pass" and self.repaired_findings == 0
+        return self.repaired_check_status == "pass"
 
     @field_validator("reproduced_by")
     @classmethod

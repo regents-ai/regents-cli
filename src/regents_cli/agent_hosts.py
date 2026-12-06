@@ -20,12 +20,15 @@ from regents_cli.errors import CommandError
 from regents_cli.http import Request
 from regents_cli.next_steps import human
 from regents_cli.site import (
+    AUTH_SITES,
     DEFAULT_SCOPE,
     DEFAULT_TIMEOUT_MS,
     MCP_SCOPES,
     SCOPE_NAMES,
     SITE,
-    resolve_origin,
+    canonical_site,
+    resolve_scope_origin,
+    resolve_site_origin,
 )
 
 #: Installs regents-cli with what `regents browser` and `regents mcp` both need.
@@ -50,6 +53,13 @@ def browser_command() -> click.Command:
         f"Install extras and Chromium:\n\n\b\n{INSTALL}\n{INSTALL_CHROMIUM}",
         params=[BASE_URL],
     )
+    @click.option(
+        "--site",
+        default=SITE,
+        show_default=True,
+        type=click.Choice(sorted(set(AUTH_SITES))),
+        help="Site origin and SIWA audience (`regents` or `chainagent`).",
+    )
     @click.option("--show-browser", is_flag=True, help="Show the browser window.")
     @click.option(
         "--timeout-ms",
@@ -58,8 +68,9 @@ def browser_command() -> click.Command:
         show_default=True,
         help="Timeout when loading live capability manifests.",
     )
-    def run(base_url: str | None, show_browser: bool, timeout_ms: int) -> None:
-        origin = resolve_origin(base_url)
+    def run(site: str, base_url: str | None, show_browser: bool, timeout_ms: int) -> None:
+        target_site = canonical_site(site)
+        origin = resolve_site_origin(target_site, base_url)
         ready_to_browse()
         from regents_cli import webmcp_host
 
@@ -67,10 +78,10 @@ def browser_command() -> click.Command:
         bridge = webmcp_host.Bridge(
             origin=origin,
             manifest=manifest,
-            sign=key_signer(SITE, origin),
+            sign=key_signer(target_site, origin),
         )
         host = webmcp_host.PageHost(bridge=bridge, show=show_browser)
-        webmcp_host.server(SITE, host).run("stdio")
+        webmcp_host.server(target_site, host).run("stdio")
 
     return run
 
@@ -78,10 +89,10 @@ def browser_command() -> click.Command:
 def mcp_command() -> click.Command:
     @click.command(
         "mcp",
-        help="Bridge a hosted Regents MCP server over stdio for your agent host (Claude Code, "
-        "Codex, Cursor, Antigravity, Hermes). Defaults to unified regents.sh/mcp; pass "
-        "--scope to focus on one product endpoint (docs, autolaunch, keyfleet, patchbay, "
-        "patchbay-public, techtree, workspace).\n\n"
+        help="Bridge a hosted Regents or Chainagent MCP server over stdio for your agent host "
+        "(Claude Code, Codex, Cursor, Antigravity, Hermes). Defaults to unified regents.sh/mcp; "
+        "pass --scope for one endpoint (docs, autolaunch, keyfleet, patchbay, patchbay-public, "
+        "techtree, workspace, chainagent-docs, chainagent-research, chainagent).\n\n"
         f"Install extra:\n\n\b\n{INSTALL}",
         params=[BASE_URL],
     )
@@ -98,13 +109,13 @@ def mcp_command() -> click.Command:
 
         from regents_cli import mcp_proxy
 
-        origin = resolve_origin(base_url)
         chosen = MCP_SCOPES[scope]
+        origin = resolve_scope_origin(chosen, base_url)
         if chosen.public_list:
-            signer = optional_key_signer(SITE, origin)
+            signer = optional_key_signer(chosen.site, origin)
         else:
-            siwa.current(SITE, DEFAULT_TIMEOUT_MS)
-            signer = key_signer(SITE, origin)
+            siwa.current(chosen.site, DEFAULT_TIMEOUT_MS)
+            signer = key_signer(chosen.site, origin)
         anyio.run(mcp_proxy.serve, origin + chosen.path, signer)
 
     return run

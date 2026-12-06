@@ -12,7 +12,14 @@ from regents_cli import output, siwa, transactions
 from regents_cli.errors import CommandError, UsageError
 from regents_cli.http import Request, data_with, read_stdin, send
 from regents_cli.next_steps import Step, done, pair_first, run
-from regents_cli.site import DEFAULT_TIMEOUT_MS, SITE, resolve_origin
+from regents_cli.site import (
+    AUTH_SITES,
+    DEFAULT_TIMEOUT_MS,
+    SITE,
+    canonical_site,
+    resolve_origin,
+    resolve_site_origin,
+)
 
 PAIR_PATH: Final = "/api/agents/v1/pair"
 WHOAMI_PATH: Final = "/api/agents/v1/whoami"
@@ -42,10 +49,11 @@ def _signed_request(
     origin: str,
     timeout_ms: int,
     *,
+    site: str = SITE,
     body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    siwa.signs_for(SITE, origin, timeout_ms)
-    receipt = siwa.current(SITE, timeout_ms)
+    siwa.signs_for(site, origin, timeout_ms)
+    receipt = siwa.current(site, timeout_ms)
     request = Request(method, path, body=body)
     signed = replace(request, headers=siwa.sign(request, receipt, origin))
     return send(origin, signed, timeout_ms)
@@ -58,13 +66,20 @@ def pair_command() -> click.Command:
         'Pipe {"code", "name", "harness"} on stdin, or run interactively at a terminal '
         "(the code is read without echoing and never appears in shell history).",
     )
+    @click.option(
+        "--site",
+        default=SITE,
+        show_default=True,
+        type=click.Choice(sorted(set(AUTH_SITES))),
+        help="Site to pair with (`regents` or `chainagent`).",
+    )
     @click.option("--name", "agent_name", help="Display name for this agent (up to 80 chars).")
     @click.option(
         "--harness",
         type=click.Choice(SUPPORTED_HARNESSES),
         help="Agent harness name.",
     )
-    @click.option("--base-url", help="Override site origin (also REGENTS_BASE_URL).")
+    @click.option("--base-url", help="Override site origin.")
     @click.option(
         "--timeout-ms",
         type=click.IntRange(1, 300_000),
@@ -74,13 +89,15 @@ def pair_command() -> click.Command:
     )
     @click.option("--json", "as_json", is_flag=True, help="Print machine-readable JSON.")
     def cmd(
+        site: str,
         agent_name: str | None,
         harness: str | None,
         base_url: str | None,
         timeout_ms: int,
         as_json: bool,
     ) -> None:
-        origin = resolve_origin(base_url)
+        target_site = canonical_site(site)
+        origin = resolve_site_origin(target_site, base_url)
         if not sys.stdin.isatty():
             payload = read_stdin(timeout_ms)
             if not isinstance(payload, dict):
@@ -107,18 +124,25 @@ def pair_command() -> click.Command:
             PAIR_PATH,
             origin,
             timeout_ms,
+            site=target_site,
             body={"code": code.strip(), "name": name.strip(), "harness": chosen_harness},
         )
         data = data_with(answered) if "data" in answered else answered
+        next_step = (
+            run(
+                ["regents", "overview", *(["--json"] if as_json else [])],
+                "Read your person's unified account overview across Regents.",
+            )
+            if target_site == SITE
+            else run(
+                ["regents", "tools", "--scope", target_site, *(["--json"] if as_json else [])],
+                f"List live {target_site} MCP tools for your paired account.",
+            )
+        )
         output.emit(
             data,
             as_json=as_json,
-            next_steps=[
-                run(
-                    ["regents", "overview", *(["--json"] if as_json else [])],
-                    "Read your person's unified account overview across Regents.",
-                )
-            ],
+            next_steps=[next_step],
         )
 
     return cmd
@@ -129,7 +153,14 @@ def whoami_command() -> click.Command:
         "whoami",
         help="Show which wallet signed this request and whether it is paired to an account.",
     )
-    @click.option("--base-url", help="Override site origin (also REGENTS_BASE_URL).")
+    @click.option(
+        "--site",
+        default=SITE,
+        show_default=True,
+        type=click.Choice(sorted(set(AUTH_SITES))),
+        help="Site to check pairing status on (`regents` or `chainagent`).",
+    )
+    @click.option("--base-url", help="Override site origin.")
     @click.option(
         "--timeout-ms",
         type=click.IntRange(1, 300_000),
@@ -138,19 +169,27 @@ def whoami_command() -> click.Command:
         help="Request timeout in milliseconds.",
     )
     @click.option("--json", "as_json", is_flag=True, help="Print machine-readable JSON.")
-    def cmd(base_url: str | None, timeout_ms: int, as_json: bool) -> None:
-        origin = resolve_origin(base_url)
-        answered = _signed_request("GET", WHOAMI_PATH, origin, timeout_ms)
+    def cmd(site: str, base_url: str | None, timeout_ms: int, as_json: bool) -> None:
+        target_site = canonical_site(site)
+        origin = resolve_site_origin(target_site, base_url)
+        answered = _signed_request("GET", WHOAMI_PATH, origin, timeout_ms, site=target_site)
         data = data_with(answered) if "data" in answered else answered
         steps: list[Step]
         if is_unpaired(data):
             host = origin.removeprefix("https://").removeprefix("http://")
             steps = pair_first(host)
-        else:
+        elif target_site == SITE:
             steps = [
                 run(
                     ["regents", "overview", *(["--json"] if as_json else [])],
                     "Inspect the paired account's cross-product overview.",
+                )
+            ]
+        else:
+            steps = [
+                run(
+                    ["regents", "tools", "--scope", target_site, *(["--json"] if as_json else [])],
+                    f"List live {target_site} MCP tools for your paired account.",
                 )
             ]
         output.emit(data, as_json=as_json, next_steps=steps)

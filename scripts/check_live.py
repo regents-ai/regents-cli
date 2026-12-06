@@ -90,6 +90,35 @@ def main() -> int:
         assert about, "expected non-empty keyfleet_about result"
         print("call keyfleet_about: OK")
 
+        ca_research = _run([regents, "tools", "--scope", "chainagent-research", "--json"], env=env)
+        assert ca_research["count"] >= 4, (
+            f"expected >=4 chainagent-research tools, got {ca_research['count']}"
+        )
+        print(
+            f"tools --scope chainagent-research: {ca_research['count']} tools "
+            f"({ca_research['source']})"
+        )
+
+        ca_docs = _run([regents, "tools", "--scope", "chainagent-docs", "--json"], env=env)
+        assert ca_docs["count"] >= 2, f"expected >=2 chainagent-docs tools, got {ca_docs['count']}"
+        print(f"tools --scope chainagent-docs: {ca_docs['count']} tools ({ca_docs['source']})")
+
+        ca_chains = _run(
+            [
+                regents,
+                "call",
+                "chains_list",
+                "-a",
+                "limit=1",
+                "--scope",
+                "chainagent-research",
+                "--json",
+            ],
+            env=env,
+        )
+        assert ca_chains is not None, "expected chainagent chains_list result"
+        print("call chains_list (--scope chainagent-research): OK")
+
         doc = _run([regents, "doctor", "--json"], env=env)
         assert all(row["ok"] for row in doc["checks"]), f"doctor checks failed: {doc['checks']}"
         print(f"doctor: {len(doc['checks'])} live checks OK")

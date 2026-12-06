@@ -26,6 +26,8 @@ from regents_cli.defend.recipes import (
     check_tls_minimum_v13_config,
 )
 from regents_cli.defend.record import (
+    LEAKAGE_RULE_COUNT,
+    LEAKAGE_RULES,
     PostureState,
     RecordedCheck,
     RepairRecord,
@@ -100,26 +102,37 @@ def test_allowlist_and_leakage_rules() -> None:
     issues = tampered_model.verify_integrity()
     assert any("record_digest mismatch" in issue for issue in issues), issues
 
-    # 3. Specified leakage classes MUST be caught across every class.
+    # 3. Specified leakage classes MUST be caught across every single named rule.
     leakage_samples = [
-        ("aws", "AKIAIOSFODNN7EXAMPLE"),
-        ("anthropic", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"),
-        ("github", "ghp_abcdefghijklmnopqrstuvwxyz123456"),
-        ("cloak", "cloak-" + "ab" * 16),
-        ("fly", "fm1r_abcdefghijklmnopqrstuvwxyz1234"),
-        ("pem", "-----BEGIN RSA PRIVATE KEY-----"),
-        ("auth", "Bearer secret-token-12345678"),
-        ("private_ip", "reached 10.42.0.15 over mesh"),
-        ("ipv6_mesh", "connected to fdaa:4c:ea45:a7b::2"),
-        ("internal_host", "spoke to graph.keyfleet.internal"),
-        ("fly_dev", "probed sentinel-regent.fly.dev"),
-        ("local_path", "read /Users/alice/project/Dockerfile"),
-        ("email", "contact ops@example.com"),
-        ("env_var", "FLY_API_TOKEN=supersecretvalue"),
+        ("aws_access_key", "AKIAIOSFODNN7EXAMPLE"),
+        ("openai_or_anthropic_key", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"),
+        ("github_token", "ghp_abcdefghijklmnopqrstuvwxyz123456"),
+        ("slack_token", "xoxb-1234567890-abcdefghij"),
+        ("stripe_key", "sk_live_abcdefghijklmnop1234"),
+        ("cloak_pass", "cloak-" + "ab" * 16),
+        ("fly_token", "fm1r_abcdefghijklmnopqrstuvwxyz1234"),
+        ("pem_private_key", "-----BEGIN RSA PRIVATE KEY-----"),
+        ("jwt_token", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk12345"),
+        ("auth_header", "Bearer secret-token-12345678"),
+        ("private_or_loopback_ip", "reached 10.42.0.15 over mesh"),
+        ("private_or_loopback_ip_v6", "connected to fdaa:4c:ea45:a7b::2"),
+        ("internal_hostname", "spoke to graph.keyfleet.internal"),
+        ("internal_hostname_fly", "probed sentinel-regent.fly.dev"),
+        ("local_filesystem_path", "read /Users/alice/project/Dockerfile"),
+        ("email_address", "contact ops@example.com"),
+        ("env_secret_assignment", "FLY_API_TOKEN=supersecretvalue"),
     ]
+    matched_rules: set[str] = set()
     for label, sample in leakage_samples:
         hits = scan_for_leakage({"summary": sample})
         assert hits, f"Expected leakage rule hit for class {label}"
+        for hit in hits:
+            if "'" in hit:
+                matched_rules.add(hit.split("'")[1])
+    expected_rules = {name for name, _ in LEAKAGE_RULES}
+    assert matched_rules == expected_rules, (
+        f"Leakage coverage mismatch: missing={expected_rules - matched_rules}"
+    )
 
 
 def _run_apply_reproduce_cycle(
@@ -204,7 +217,10 @@ def _run_apply_reproduce_cycle(
     repro = final_data["reproduction"]
     assert isinstance(repro, dict)
     assert repro["matches_recorded_check"] is True
+    assert repro["recorded_check_reproduced"] is True
+    assert repro["repair_effective"] is True
     assert repro["reapply_matches_repaired"] is True
+    assert repro["exact_patch_reproduced"] is True
     return final_data
 
 
@@ -497,8 +513,9 @@ def main() -> int:
     test_allowlist_and_leakage_rules()
     test_all_defense_recipes_and_clean_reproduction()
     print(
-        "defend invariants: 6 recipes (4 deterministic apply + 2 audit), "
-        "14 leakage classes, allowlist, digest tamper, and clean reproduction PASS"
+        f"defend invariants: {len(RECIPES)} recipes (4 deterministic apply + 2 audit), "
+        f"{LEAKAGE_RULE_COUNT} leakage classes, allowlist, digest tamper, "
+        "and clean reproduction PASS"
     )
     return 0
 

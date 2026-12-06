@@ -1,7 +1,7 @@
 [project]
 name = "regents-cli"
-version = "2.0.0"
-description = "The regents command: live MCP discovery, SIWA/PQ signing, Base transactions, defense recipes, and browser/MCP bridges for regents.sh."
+version = "2.0.1"
+description = "The regents command: live MCP discovery, SIWA/PQ signing, Base transactions, defense recipes, and browser/MCP bridges for regents.sh and chainagent.ai."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT AND Apache-2.0"

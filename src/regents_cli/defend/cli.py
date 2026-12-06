@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from regents_cli.defend.recipes import (
     run_recipe_check,
 )
 from regents_cli.defend.record import (
+    LEAKAGE_RULE_COUNT,
     PostureState,
     RecordedCheck,
     RepairRecord,
@@ -62,30 +64,59 @@ def _detect_repo_slug(repo: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def _cli_version() -> str:
+    try:
+        return version("regents-cli")
+    except PackageNotFoundError:
+        return "dev"
+
+
+def _worktree_dirty(repo: Path, rel_file: str) -> bool:
+    status = _git_output(repo, "status", "--porcelain", "--", rel_file)
+    return bool(status)
+
+
+def _reject_symlinks(target_dir: Path, rel_path: Path) -> None:
+    """Refuse symlinks anywhere along `rel_path` inside `target_dir` before calling `.resolve()`."""
+    cur = target_dir
+    for part in rel_path.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise UsageError(
+                f"Refusing symlink target {rel_path.as_posix()!r}; "
+                "pass a real repository file inside --target."
+            )
+
+
 def _resolve_target_file(
     target_dir: Path,
     rel_file: str | None,
     *,
     default_file: str | None = "Dockerfile",
 ) -> tuple[Path, str]:
-    if rel_file is not None:
-        clean = rel_file.strip().lstrip("/")
-        candidate = (target_dir / clean).resolve()
-        root = target_dir.resolve()
-        if not candidate.is_relative_to(root):
-            raise UsageError("target --file must stay inside --target directory")
-        if not candidate.is_file():
-            raise CommandError("file_not_found", f"Target file not found: {clean}")
-        return candidate, candidate.relative_to(root).as_posix()
+    root = target_dir.resolve()
+    raw_rel = rel_file if rel_file is not None else default_file
+    if raw_rel is None:
+        raise UsageError("Pass --file <repo-relative-path> for this defense recipe.")
 
-    if default_file is not None:
-        default = (target_dir / default_file).resolve()
-        if default.is_file():
-            return default, default_file
-        raise UsageError(
-            f"Pass --file <repo-relative-path> when {default_file} is not at target root."
-        )
-    raise UsageError("Pass --file <repo-relative-path> for this defense recipe.")
+    stripped = raw_rel.strip()
+    if not stripped:
+        raise UsageError("Target --file must be a non-empty repo-relative path.")
+    rel_path = Path(stripped)
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        raise UsageError("target --file must stay inside --target directory")
+
+    _reject_symlinks(target_dir, rel_path)
+    candidate = (target_dir / rel_path).resolve()
+    if not candidate.is_relative_to(root):
+        raise UsageError("target --file must stay inside --target directory")
+    if not candidate.is_file():
+        if rel_file is None:
+            raise UsageError(
+                f"Pass --file <repo-relative-path> when {default_file} is not at target root."
+            )
+        raise CommandError("file_not_found", f"Target file not found: {stripped}")
+    return candidate, candidate.relative_to(root).as_posix()
 
 
 def _extract_pinned_commit(repo: Path, commit: str, dest: Path) -> None:
@@ -159,11 +190,18 @@ def _render_record_panel(record: RepairRecord, *, title: str) -> Panel:
     table.add_row("Record digest", f"{record.record_digest} (integrity ID, not proof of truth)")
     if record.reproduction is not None:
         rep = record.reproduction
+        if not rep.matches_recorded_check:
+            repro_label = "MISMATCH"
+        elif rep.is_repair_effective:
+            repro_label = "MATCHED (repair effective)"
+        else:
+            repro_label = "REPRODUCED (repair NOT effective: repaired commit still fails)"
         table.add_row(
             "Reproduction",
-            f"{'MATCHED' if rep.matches_recorded_check else 'MISMATCH'} "
+            f"{repro_label} "
             f"(by {rep.reproduced_by}, clean_env={rep.clean_environment}, "
             f"base={rep.base_check_status}, repaired={rep.repaired_check_status}, "
+            f"repair_effective={rep.is_repair_effective}, "
             f"reapply_match={rep.reapply_matches_repaired})",
         )
         if record.reproduction_digest:
@@ -365,6 +403,8 @@ def defend_group() -> click.Group:
                 after_findings=after.findings,
                 summary=after.summary if (do_apply or repaired_commit) else before.summary,
                 observed_at=_utc_now(),
+                cli_version=_cli_version(),
+                recipe_version="1",
             )
             posture = PostureState(
                 implemented=implemented,
@@ -434,9 +474,11 @@ def defend_group() -> click.Group:
                 )
             )
 
+        dirty = _worktree_dirty(target_dir, clean_rel)
         output.emit(
             {
                 "applied": changed,
+                "worktree_dirty": dirty,
                 "repair_record": payload,
                 **({"written_to": str(out_path)} if out_path is not None else {}),
             },
@@ -472,18 +514,28 @@ def defend_group() -> click.Group:
                 "Specified leakage audit",
                 "pass",
                 (
-                    "0 hits across tokens, keys, private IPs, internal hosts, "
-                    "local paths, emails, and env vars"
+                    f"0 hits across {LEAKAGE_RULE_COUNT} specified leakage classes "
+                    "(allowlist scan; not proof of absence of arbitrary secrets)"
                 ),
             ),
             output.Check("Record digest (RFC 8785 JCS)", "pass", record.record_digest),
             output.Check(
                 "Independent reproduction",
                 "pass"
-                if (record.reproduction and record.reproduction.matches_recorded_check)
+                if (
+                    record.reproduction
+                    and record.reproduction.matches_recorded_check
+                    and record.reproduction.is_repair_effective
+                )
                 else "warn",
                 (
-                    f"reproduced by {record.reproduction.reproduced_by} in clean environment"
+                    (
+                        f"reproduced by {record.reproduction.reproduced_by} "
+                        "(clean environment; repair effective)"
+                        if record.reproduction.is_repair_effective
+                        else f"reproduced by {record.reproduction.reproduced_by}, "
+                        "but repair is NOT effective (repaired commit still fails)"
+                    )
                     if record.reproduction is not None
                     else "not yet independently reproduced"
                 ),
@@ -602,6 +654,7 @@ def defend_group() -> click.Group:
             and base_outcome.findings == chk.before_findings
             and repaired_outcome.findings == chk.after_findings
         )
+        repair_effective = repaired_outcome.status == "pass" and repaired_outcome.findings == 0
         receipt = ReproductionReceipt(
             reproduced_by=reproduced_by,
             clean_environment=True,
@@ -612,6 +665,11 @@ def defend_group() -> click.Group:
             reapply_matches_repaired=reapply_matches,
             matches_recorded_check=matches_recorded,
             observed_at=_utc_now(),
+            base_findings=base_outcome.findings,
+            repaired_findings=repaired_outcome.findings,
+            recorded_check_reproduced=matches_recorded,
+            repair_effective=repair_effective,
+            exact_patch_reproduced=reapply_matches,
         )
         updated = build_repair_record(
             recorded_check=record.recorded_check,
@@ -630,21 +688,35 @@ def defend_group() -> click.Group:
                 f"(observed base={base_outcome.status}, repaired={repaired_outcome.status}).",
             )
 
-        steps = [
-            next_steps.done(
-                "Independent reproduction matched recorded check from pinned commits "
-                "in a clean environment."
-            )
-        ]
+        summary_msg = (
+            "Independent reproduction matched recorded check and confirmed an effective repair "
+            "from pinned commits in a clean environment."
+            if repair_effective
+            else "Recorded check reproduced from pinned commits, but the repair is NOT effective "
+            f"(repaired commit still fails with {repaired_outcome.findings} finding(s))."
+        )
+        steps = [next_steps.done(summary_msg)]
         output.emit(
             {
                 "reproduced": True,
+                "recorded_check_reproduced": True,
+                "repair_effective": repair_effective,
+                "exact_patch_reproduced": reapply_matches,
                 "repair_record": payload,
                 **({"written_to": str(out_path)} if out_path is not None else {}),
             },
             as_json=as_json,
             next_steps=steps,
-            shown=[_render_record_panel(updated, title="Independently Reproduced Repair Record")],
+            shown=[
+                _render_record_panel(
+                    updated,
+                    title=(
+                        "Independently Reproduced Repair Record"
+                        if repair_effective
+                        else "Reproduced Check (Repair Not Effective)"
+                    ),
+                )
+            ],
         )
 
     return group
