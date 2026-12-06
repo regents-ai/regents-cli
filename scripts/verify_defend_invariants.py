@@ -23,6 +23,7 @@ from regents_cli.defend.recipes import (
     check_dockerfile_openssl35_pqc_runtime,
     check_fail_closed_persistence_and_shield,
     check_rustls_pq_kex_preference,
+    check_shielded_wallet_fail_closed_invariants,
     check_tls_minimum_v13_config,
 )
 from regents_cli.defend.record import (
@@ -209,7 +210,7 @@ def _run_apply_reproduce_cycle(
 
 
 def test_all_defense_recipes_and_clean_reproduction() -> None:
-    assert len(RECIPES) == 6
+    assert len(RECIPES) == 7
 
     # 1. container-nonroot-runtime
     docker_nonroot_before = (
@@ -323,6 +324,34 @@ def test_all_defense_recipes_and_clean_reproduction() -> None:
     chk_fc_fail = check_fail_closed_persistence_and_shield(swift_journal_bad)
     assert chk_fc_fail.status == "fail" and chk_fc_fail.findings == 2
     assert check_fail_closed_persistence_and_shield(swift_journal_fixed).status == "pass"
+
+    # 7. shielded-wallet-fail-closed-invariants (audit-only)
+    sw_http_bad = (
+        'if let Ok(proxy_url) = std::env::var("HTTPS_PROXY") {\n'
+        "    builder = builder.proxy(Proxy::https(proxy_url.trim())?);\n"
+        "}\n"
+    )
+    sw_http_fixed = (
+        'if let Ok(proxy_url) = std::env::var("HTTPS_PROXY") {\n'
+        "    builder = builder.proxy(Proxy::all(proxy_url.trim())?);\n"
+        "}\n"
+    )
+    chk_sw_fail = check_shielded_wallet_fail_closed_invariants(sw_http_bad)
+    assert chk_sw_fail.status == "fail" and chk_sw_fail.findings == 1
+    assert "http-proxy-clearnet-bypass" in chk_sw_fail.summary
+    assert check_shielded_wallet_fail_closed_invariants(sw_http_fixed).status == "pass"
+
+    sw_ts_bad = (
+        "    pub async fn block_timestamp(&self, number: u64) -> Result<u64, Failure> {\n"
+        "        let block = self\n"
+        "            .primary()\n"
+        "            .get_block_by_number(number.into())\n"
+        "            .await?;\n"
+        "        Ok(block.header.timestamp)\n"
+        "    }\n"
+    )
+    chk_ts_fail = check_shielded_wallet_fail_closed_invariants(sw_ts_bad)
+    assert chk_ts_fail.status == "fail" and "quorum-block-timestamp-bypass" in chk_ts_fail.summary
 
     # End-to-end CLI clean-environment reproduction across ALL 5 recipes.
     from regents_cli.app import main as cli_main
@@ -492,12 +521,70 @@ def test_all_defense_recipes_and_clean_reproduction() -> None:
         assert fc_data["reproduction"]["base_check_status"] == "fail"
         assert fc_data["reproduction"]["repaired_check_status"] == "pass"
 
+        # 7th recipe: shielded-wallet-fail-closed-invariants clean reproduction.
+        sw_repo, sw_base = _init_temp_repo(
+            root, "sample-sw", "wallet/engine/src/http.rs", sw_http_bad
+        )
+        (sw_repo / "wallet/engine/src/http.rs").write_text(sw_http_fixed, encoding="utf-8")
+        _git(sw_repo, "add", "wallet/engine/src/http.rs")
+        _git(sw_repo, "commit", "-q", "-m", "route all http and https traffic through HTTPS_PROXY")
+        sw_repaired = _git(sw_repo, "rev-parse", "HEAD")
+
+        sw_record = root / "sw-record.json"
+        sw_repro = root / "sw-repro.json"
+        assert (
+            cli_main(
+                [
+                    "defend",
+                    "run",
+                    "--target",
+                    str(sw_repo),
+                    "--recipe",
+                    "shielded-wallet-fail-closed-invariants",
+                    "--file",
+                    "wallet/engine/src/http.rs",
+                    "--repo-slug",
+                    "regents-ai/sample-sw",
+                    "--base-commit",
+                    sw_base,
+                    "--repaired-commit",
+                    sw_repaired,
+                    "--out",
+                    str(sw_record),
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        assert cli_main(["defend", "preview", str(sw_record), "--json"]) == 0
+        assert (
+            cli_main(
+                [
+                    "defend",
+                    "reproduce",
+                    str(sw_record),
+                    "--repo",
+                    str(sw_repo),
+                    "--reproduced-by",
+                    "clean-env-check",
+                    "--out",
+                    str(sw_repro),
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        sw_data = json.loads(sw_repro.read_text(encoding="utf-8"))
+        assert sw_data["reproduction"]["matches_recorded_check"] is True
+        assert sw_data["reproduction"]["base_check_status"] == "fail"
+        assert sw_data["reproduction"]["repaired_check_status"] == "pass"
+
 
 def main() -> int:
     test_allowlist_and_leakage_rules()
     test_all_defense_recipes_and_clean_reproduction()
     print(
-        "defend invariants: 6 recipes (4 deterministic apply + 2 audit), "
+        "defend invariants: 7 recipes (4 deterministic apply + 3 audit), "
         "14 leakage classes, allowlist, digest tamper, and clean reproduction PASS"
     )
     return 0

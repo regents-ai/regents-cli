@@ -33,6 +33,22 @@ _RUST_FETCH_ITA_RE = re.compile(
     r"pub\s+fn\s+fetch_ita_tokens\b[\s\S]{0,900}\bget\s*\(",
 )
 
+# Shielded Wallet fail-closed invariant patterns (RailOxide Phase 4A).
+_SW_PROXY_HTTPS_ONLY_RE = re.compile(r"\bProxy::https\s*\(")
+_SW_BLOCK_TS_FN_RE = re.compile(
+    r"pub\s+async\s+fn\s+block_timestamp\b[\s\S]*?\n\s{4}\}",
+)
+_SW_SILENT_RECOVERY_SAVE_RE = re.compile(
+    r"saved\.recovery_rows\s*=\s*self\.recovery_rows\.clone\(\);[\s\S]{0,160}let\s+_\s*=\s*self\.state\.save\(&saved\);",
+)
+_SW_SWEEP_REQ_RE = re.compile(r"pub\s+struct\s+SweepEphemeralRequest\b")
+_SW_CREDIT_BEFORE_VAULT_RE = re.compile(
+    r"post_isolated_settlement_notice\([\s\S]{0,700}\.await\?;[\s\S]{0,500}self\.ephemeral_vaults\.push\(",
+)
+_SW_AUDIT_REPORT_PASSING_RE = re.compile(
+    r"public\s+var\s+allCriticalChecksPassing:\s*Bool\s*\{([^}]*)\}",
+)
+
 _LEGACY_DEBIAN_CODENAME_RE = re.compile(r"\b(bookworm|bullseye|buster)\b", re.IGNORECASE)
 _LEGACY_UBUNTU_RE = re.compile(
     r"(?:^|/)ubuntu:(?:20\.04|22\.04|focal|jammy)\b",
@@ -238,6 +254,22 @@ RECIPES: dict[str, RecipeSpec] = {
         default_file=None,
         default_posture_note=(
             "Implemented and verified in source and chaos tests; release build required to enforce."
+        ),
+    ),
+    "shielded-wallet-fail-closed-invariants": RecipeSpec(
+        recipe_id="shielded-wallet-fail-closed-invariants",
+        title="Shielded Wallet Fail-Closed Chaos Invariants Audit",
+        check_kind="shielded-wallet-fail-closed-scan",
+        summary=(
+            "Audits Shielded Wallet Rust and Swift code for HTTPS_PROXY http:// clearnet bypass, "
+            "quorum block_timestamp spoofing, silent RecoveryRow save drops, unbounded quote TTLs, "
+            "monotonic clock rollback, sweep destination injection, stranded ephemeral vaults, and "
+            "permissive privacy audit gates."
+        ),
+        supports_apply=False,
+        default_file=None,
+        default_posture_note=(
+            "Audited via deterministic Phase 4A chaos suite; source fix and release build required."
         ),
     ),
 }
@@ -779,6 +811,91 @@ def check_fail_closed_persistence_and_shield(source_text: str) -> CheckOutcome:
 
 
 # ---------------------------------------------------------------------------
+# Recipe 7: shielded-wallet-fail-closed-invariants (audit & commit-diff verification)
+# ---------------------------------------------------------------------------
+
+
+def check_shielded_wallet_fail_closed_invariants(source_text: str) -> CheckOutcome:
+    """Audit Shielded Wallet Rust/Swift sources for Phase 4A chaos fail-closed gaps."""
+    if any(_ALLOW_FAIL_OPEN_RE.match(line) for line in source_text.splitlines()):
+        return CheckOutcome(
+            status="pass",
+            findings=0,
+            summary="Source carries an explicit defend:allow-fail-open justification.",
+        )
+
+    matched_gaps: list[str] = []
+
+    # RED-1: HTTPS_PROXY configured via Proxy::https only (allows http:// clearnet leak).
+    if (
+        "HTTPS_PROXY" in source_text
+        and _SW_PROXY_HTTPS_ONLY_RE.search(source_text)
+        and "Proxy::all" not in source_text
+    ):
+        matched_gaps.append("http-proxy-clearnet-bypass")
+
+    # RED-2: QuorumRpc::block_timestamp querying only primary without quorum consensus.
+    ts_match = _SW_BLOCK_TS_FN_RE.search(source_text)
+    if (
+        ts_match
+        and re.search(r"\bself\s*\.\s*primary\s*\(\s*\)", ts_match.group(0))
+        and "require_quorum_agreement" not in ts_match.group(0)
+        and "quorum" not in ts_match.group(0).lower()
+    ):
+        matched_gaps.append("quorum-block-timestamp-bypass")
+
+    # RED-3: Silent discard of RecoveryRow persistence error before broadcaster submit.
+    if _SW_SILENT_RECOVERY_SAVE_RE.search(source_text):
+        matched_gaps.append("silent-recovery-row-save-drop")
+
+    # RED-4 (Rust + Swift): Unbounded far-future quote TTL and clock-rollback resurrection.
+    if "pub fn verify_swap_quote(" in source_text and "MAX_QUOTE_LIFETIME_SECS" not in source_text:
+        matched_gaps.append("unbounded-quote-ttl")
+    if (
+        "public enum PrivateSwapQuoteVerifier" in source_text
+        and "maxQuoteLifetimeSeconds" not in source_text
+    ):
+        matched_gaps.append("unbounded-quote-ttl")
+    if (
+        "public actor ConsumedSwapQuoteLedger" in source_text
+        and "highWaterUnix" not in source_text
+        and "highWaterTimestamp" not in source_text
+    ):
+        matched_gaps.append("clock-rollback-quote-resurrection")
+
+    # RED-5 (Rust): SweepEphemeralRequest missing #[serde(deny_unknown_fields)].
+    sweep_match = _SW_SWEEP_REQ_RE.search(source_text)
+    if sweep_match:
+        prefix_window = source_text[max(0, sweep_match.start() - 200) : sweep_match.start()]
+        if "deny_unknown_fields" not in prefix_window:
+            matched_gaps.append("sweep-ephemeral-unknown-fields")
+
+    # RED-5B (Swift): PrivacyAuditReport.allCriticalChecksPassing omitting encryption/perms check.
+    audit_match = _SW_AUDIT_REPORT_PASSING_RE.search(source_text)
+    if audit_match:
+        body = audit_match.group(1)
+        if "stateFileEncryptedV2" not in body or "statePermissionsOctal" not in body:
+            matched_gaps.append("audit-report-unencrypted-or-permissive-pass")
+
+    # RED-6: post_isolated_settlement_notice returning early before recording ephemeral_vaults.
+    if _SW_CREDIT_BEFORE_VAULT_RE.search(source_text):
+        matched_gaps.append("ephemeral-vault-stranded-on-credit-drop")
+
+    if matched_gaps:
+        joined = ", ".join(matched_gaps)
+        return CheckOutcome(
+            status="fail",
+            findings=len(matched_gaps),
+            summary=f"Found {len(matched_gaps)} Shielded Wallet fail-closed gap(s): {joined}.",
+        )
+    return CheckOutcome(
+        status="pass",
+        findings=0,
+        summary="All checked Shielded Wallet Phase 4A fail-closed invariants hold.",
+    )
+
+
+# ---------------------------------------------------------------------------
 # Generic recipe dispatch
 # ---------------------------------------------------------------------------
 
@@ -797,6 +914,8 @@ def check_recipe_text(recipe_id: str, text: str) -> CheckOutcome:
         return check_cbom_p0_broken_primitives(text)
     if recipe_id == "fail-closed-persistence-and-shield":
         return check_fail_closed_persistence_and_shield(text)
+    if recipe_id == "shielded-wallet-fail-closed-invariants":
+        return check_shielded_wallet_fail_closed_invariants(text)
     raise ValueError(f"Unknown defense recipe: {recipe_id}")
 
 
