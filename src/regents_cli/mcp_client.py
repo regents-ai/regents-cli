@@ -516,7 +516,8 @@ def call_command() -> click.Command:
         "args",
         multiple=True,
         metavar="KEY=VALUE",
-        help="Tool argument as KEY=VALUE (repeatable; JSON literals are coerced).",
+        help="Tool argument as KEY=VALUE (repeatable; JSON literals are coerced — "
+        'use --input \'{"amount":"100"}\' or -a \'amount="100"\' for numeric strings).',
     )
     @click.option(
         "--input",
