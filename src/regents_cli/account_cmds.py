@@ -77,7 +77,8 @@ def pair_command() -> click.Command:
     @click.option(
         "--harness",
         type=click.Choice(SUPPORTED_HARNESSES),
-        help="Agent harness name.",
+        metavar="HARNESS",
+        help=f"Agent harness name ({', '.join(SUPPORTED_HARNESSES)}).",
     )
     @click.option("--base-url", help="Override site origin.")
     @click.option(

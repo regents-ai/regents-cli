@@ -450,8 +450,9 @@ def create_order(
         body["adoption_blocker"] = adoption_blocker
 
     if materials is not None:
-        raw, _digest, _size = pack_materials(materials)
+        raw, digest, _size = pack_materials(materials)
         body["material_archive_base64"] = base64.b64encode(raw).decode("ascii")
+        body["material_archive_sha256"] = digest
 
     base = base_address(
         base_url,
@@ -552,8 +553,11 @@ def create_skills_promo(
     else:
         body: dict[str, Any]
         if materials is not None:
-            raw, _sha, _size = pack_materials(materials)
-            body = {"material_archive_base64": base64.b64encode(raw).decode("ascii")}
+            raw, sha, _size = pack_materials(materials)
+            body = {
+                "material_archive_base64": base64.b64encode(raw).decode("ascii"),
+                "material_archive_sha256": sha,
+            }
             if request_id is not None:
                 body["request_id"] = str(request_id)
         else:
@@ -563,14 +567,19 @@ def create_skills_promo(
             ):
                 raise UsageError(
                     "Pass --materials <DIR_OR_TAR_GZ> or pipe "
-                    '{"material_archive_base64": "<b64>", "request_id": "<optional-uuid>"} '
+                    '{"material_archive_base64": "<b64>", '
+                    '"material_archive_sha256": "<optional-64-hex>", '
+                    '"request_id": "<optional-uuid>"} '
                     "on stdin."
                 )
-            unknown = sorted(set(piped) - {"material_archive_base64", "request_id"})
+            unknown = sorted(
+                set(piped) - {"material_archive_base64", "material_archive_sha256", "request_id"}
+            )
             if unknown:
                 raise UsageError(
                     "Skills promo stdin accepts ONLY material_archive_base64 and optional "
-                    f"request_id; unexpected: {', '.join(unknown)}."
+                    "material_archive_sha256 / request_id; "
+                    f"unexpected: {', '.join(unknown)}."
                 )
             body = dict(piped)
             if request_id is not None and "request_id" not in body:
@@ -641,7 +650,16 @@ def create_skills_promo(
 
 ORDERS = click.Group(
     "orders",
-    help="Request, inspect, and cancel Techtree Uplift Factory orders.",
+    help=(
+        "Pack and upload local <= 5 MiB .tar.gz archives for Techtree Uplift Factory orders "
+        "(`create`, `create-skills-promo`). Automatically computes and sends "
+        "`material_archive_sha256` with `--materials` (check size limits first with "
+        "`POST /api/v1/techtree/upload-preflight`). For order inspection, adoption plans/reports, "
+        "traces, payment, or cancellation, use live MCP via `regents tools --scope techtree` and "
+        "`regents call techtree_orders_list|techtree_orders_show|techtree_orders_plan_adoption|"
+        "techtree_orders_trace|techtree_orders_report_adoption|techtree_orders_cancel "
+        "--scope techtree`."
+    ),
     no_args_is_help=True,
 )
 ORDERS.add_command(
@@ -649,7 +667,9 @@ ORDERS.add_command(
         "create",
         callback=create_order,
         help="Submit a new Techtree Uplift Factory order with optional <= 5 MiB materials "
-        "(directory packed cleanly in Python or verified .tar.gz) and Runbook policy.",
+        "(directory packed cleanly in Python or verified .tar.gz; automatically attaches "
+        "material_archive_sha256; preflight limits at POST /api/v1/techtree/upload-preflight) "
+        "and Runbook policy.",
         params=[
             click.Option(
                 ["--lane"],
@@ -770,9 +790,12 @@ ORDERS.add_command(
         callback=create_skills_promo,
         help=(
             "Start an at-cost Techtree Skills promotion order from a local Skill directory or "
-            ".tar.gz (--materials PATH) or base64 JSON on stdin "
-            '({"material_archive_base64": "...", "request_id": "<optional-uuid>"}).\n\n'
-            "Strict archive & case validation rules:\n"
+            ".tar.gz (--materials PATH, which computes and attaches material_archive_sha256) or "
+            "base64 JSON on stdin "
+            '({"material_archive_base64": "...", "material_archive_sha256": "<optional-64-hex>", '
+            '"request_id": "<optional-uuid>"}).\n\n'
+            "Strict archive & case validation rules (preflight size/digest at "
+            "POST /api/v1/techtree/upload-preflight):\n"
             "- Archive <= 5 MiB compressed (<= 6,990,508 base64 chars on HTTP/CLI; <= 500,000 "
             "chars over Hosted /mcp), root or single top-level directory, no symlinks, excluding "
             ".git, .env*, __MACOSX, and .DS_Store.\n"

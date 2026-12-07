@@ -406,7 +406,8 @@ def tools_command() -> click.Command:
         default=DEFAULT_SCOPE,
         show_default=True,
         type=click.Choice(SCOPE_NAMES),
-        help="Hosted MCP scope to inspect.",
+        metavar="SCOPE",
+        help=f"Hosted MCP scope to inspect ({', '.join(SCOPE_NAMES)}).",
     )
     @click.option("--search", "query", help="Filter tools by name or description substring.")
     @click.option("--schema", "schema_tool", help="Show the full JSON inputSchema for one tool.")
@@ -506,7 +507,8 @@ def call_command() -> click.Command:
         default=DEFAULT_SCOPE,
         show_default=True,
         type=click.Choice(SCOPE_NAMES),
-        help="Hosted MCP scope to call.",
+        metavar="SCOPE",
+        help=f"Hosted MCP scope to call ({', '.join(SCOPE_NAMES)}).",
     )
     @click.option(
         "-a",

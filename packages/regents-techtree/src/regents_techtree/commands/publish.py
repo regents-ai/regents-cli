@@ -202,6 +202,6 @@ PUBLISH = click.Command(
         JSON,
     ],
     help="Publish a verified run's proof to the public run log. Shows every file that would "
-    "be sent and asks before sending anything. Requires regents auth login --site techtree "
+    "be sent and asks before sending anything. Requires regents auth login --site regents "
     "and a current account pairing; the independent run proof is retained.",
 )
