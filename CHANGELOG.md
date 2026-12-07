@@ -3,6 +3,14 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## 2.0.2 — 2026-12-07
+
+Type-safe `regents call` argument parsing, unified `regents fix` workflow, and Defend Recipe 7:
+
+- **Schema-aware `--arg` parsing, `-s/--arg-str`, and duplicate-key rejection (`regents call`):** `parse_arg_pairs` now rejects duplicate keys with a `UsageError` instead of silently keeping the last value. On ambiguous `-a key=value` values, `regents call` fetches the tool's live `inputSchema` so string-typed fields preserve literal words such as `"false"`, `"true"`, `"null"`, `"100"`, and `""` as strings while boolean and integer fields still coerce. Added repeatable `-s`/`--arg-str KEY=VALUE` for guaranteed literal strings with zero coercion, and fixed JSON-quoted string unquoting (`-a 'q="false"'` → `"false"`).
+- **Unified `regents fix` workflow & CloakDoor E2E boundary suite:** Added the 6-stage `regents fix` orchestrator (`DISCOVER`, `PLAN`, `GATE_1_LOCAL_APPLY`, `COMMIT_AND_RECORD`, `CLEAN_ROOM_REPRODUCE`, `GATE_2_OPTIONAL_SHARE`) emitting `regents.fix-run.v1` receipts with `--require-cloakdoor` pre-flight guard, rollback on failure, clean-room `git archive` reproduction, 15-class leakage gate, and opt-in SIWA receipt sharing.
+- **Defend Recipe 7 (`shielded-wallet-fail-closed-invariants`) & Techtree order digest parity:** Added Recipe 7 with unit and clean-repro coverage in `regents defend`, attached `material_archive_sha256` on Techtree order submission, and clarified `regents` scope/order help copy.
+
 ## 2.0.1 — 2026-12-06
 
 First-class live Chainagent support and Regents Defend safety/honesty hardening:

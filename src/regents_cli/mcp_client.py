@@ -707,9 +707,7 @@ def call_command() -> click.Command:
             if args and _needs_schema_disambiguation(args)
             else None
         )
-        merged.update(
-            parse_arg_pairs(args, literal_pairs=literal_args, input_schema=input_schema)
-        )
+        merged.update(parse_arg_pairs(args, literal_pairs=literal_args, input_schema=input_schema))
 
         result, _authenticated = call_tool(
             origin, scope, tool_name, merged, timeout_ms, raw_args=raw_args
