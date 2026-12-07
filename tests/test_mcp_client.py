@@ -29,6 +29,179 @@ def test_coerce_value_and_parse_arg_pairs() -> None:
         mcp_client.parse_arg_pairs(("missing_equals",))
 
 
+def test_parse_arg_pairs_preserves_literal_types_and_rejects_duplicates() -> None:
+    # Quoted JSON strings unquote cleanly (booleans/numbers, escapes, empty string)
+    assert mcp_client.coerce_value('"false"') == "false"
+    assert mcp_client.coerce_value('"100"') == "100"
+    assert mcp_client.coerce_value('"say \\"hello\\""') == 'say "hello"'
+    assert mcp_client.coerce_value('""') == ""
+    assert mcp_client.coerce_value("") == ""
+
+    # Schema-aware parsing keeps string-typed fields as raw strings while coercing booleans/ints
+    ash_schema = {
+        "type": "object",
+        "properties": {
+            "input": {
+                "type": "object",
+                "properties": {
+                    "q": {"type": ["string", "null"]},
+                    "amount": {"type": "string"},
+                    "exact": {"type": "boolean"},
+                    "limit": {"type": "integer"},
+                },
+            }
+        },
+    }
+    parsed = mcp_client.parse_arg_pairs(
+        ("q=false", "amount=100", "exact=true", "limit=25"),
+        input_schema=ash_schema,
+    )
+    assert parsed == {"q": "false", "amount": "100", "exact": True, "limit": 25}
+    assert isinstance(parsed["q"], str)
+    assert isinstance(parsed["amount"], str)
+    assert parsed["exact"] is True
+
+    # Empty string and quote characters on string-typed schema fields stay verbatim
+    verbatim = mcp_client.parse_arg_pairs(
+        ("q=", 'amount="100"'),
+        input_schema=ash_schema,
+    )
+    assert verbatim == {"q": "", "amount": '"100"'}
+
+    # Literal-string flag (-s / --arg-str) never coerces even without a schema
+    literal = mcp_client.parse_arg_pairs(
+        ("exact=false",),
+        literal_pairs=("q=false", "amount=100", "empty=", 'quoted="hi"'),
+    )
+    assert literal == {
+        "exact": False,
+        "q": "false",
+        "amount": "100",
+        "empty": "",
+        "quoted": '"hi"',
+    }
+
+    # Duplicate keys in --arg, --arg-str, or across both raise UsageError (never silently overwrite)
+    with pytest.raises(UsageError, match="Duplicate argument 'q'"):
+        mcp_client.parse_arg_pairs(("q=first", "q=second"))
+
+    with pytest.raises(UsageError, match="Duplicate argument 'q'"):
+        mcp_client.parse_arg_pairs((), literal_pairs=("q=first", "q=second"))
+
+    with pytest.raises(UsageError, match="Duplicate argument 'q'"):
+        mcp_client.parse_arg_pairs(("q=first",), literal_pairs=("q=second",))
+
+
+def test_call_command_uses_tool_schema_and_literal_arg_str(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captured: list[dict[str, Any]] = []
+
+    def fake_list_tools(origin: str, scope: str, timeout_ms: int) -> mcp_client.ListedTools:
+        return mcp_client.ListedTools(
+            scope=scope,
+            endpoint=f"{origin}/mcp/research",
+            source="mcp:tools/list",
+            authenticated=False,
+            tools=[
+                {
+                    "name": "lake_list",
+                    "description": "Search Input Lake.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "input": {
+                                "type": "object",
+                                "properties": {
+                                    "q": {"type": "string"},
+                                    "limit": {"type": "integer"},
+                                    "include_drafts": {"type": "boolean"},
+                                },
+                            }
+                        },
+                    },
+                }
+            ],
+        )
+
+    def fake_call_tool(
+        origin: str,
+        scope_name: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        timeout_ms: int,
+        *,
+        raw_args: bool = False,
+    ) -> tuple[Any, bool]:
+        captured.append(dict(arguments))
+        return ({"items": []}, False)
+
+    monkeypatch.setattr(mcp_client, "list_tools", fake_list_tools)
+    monkeypatch.setattr(mcp_client, "call_tool", fake_call_tool)
+
+    # Schema-aware -a preserves `q=false` as string `"false"` while coercing limit & boolean
+    code = app.main(
+        [
+            "call",
+            "lake_list",
+            "--scope",
+            "chainagent-research",
+            "-a",
+            "q=false",
+            "-a",
+            "limit=3",
+            "-a",
+            "include_drafts=true",
+            "--json",
+        ]
+    )
+    assert code == 0
+    capsys.readouterr()
+    assert captured[-1] == {"q": "false", "limit": 3, "include_drafts": True}
+    assert isinstance(captured[-1]["q"], str)
+
+    # -s / --arg-str preserves literal string without calling list_tools
+    monkeypatch.setattr(
+        mcp_client,
+        "list_tools",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not fetch schema for -s")),
+    )
+    code_str = app.main(
+        [
+            "call",
+            "lake_list",
+            "--scope",
+            "chainagent-research",
+            "-s",
+            "q=false",
+            "-s",
+            "empty=",
+            "--json",
+        ]
+    )
+    assert code_str == 0
+    capsys.readouterr()
+    assert captured[-1] == {"q": "false", "empty": ""}
+
+    # Duplicate -a key fails with usage error before calling tool
+    code_dup = app.main(
+        [
+            "call",
+            "lake_list",
+            "--scope",
+            "chainagent-research",
+            "-a",
+            "q=one",
+            "-a",
+            "q=two",
+            "--json",
+        ]
+    )
+    assert code_dup != 0
+    err_payload = json.loads(capsys.readouterr().out)
+    assert "Duplicate argument" in err_payload["error"]["message"]
+
+
 def test_format_arguments_wraps_ashai_input_convention() -> None:
     assert mcp_client.format_arguments({}, raw_args=False) == {}
     assert mcp_client.format_arguments({"query": "cloak"}, raw_args=False) == {

@@ -319,22 +319,139 @@ def call_tool(
     return unwrap_tool_result(result), authenticated
 
 
-def parse_arg_pairs(pairs: tuple[str, ...]) -> dict[str, Any]:
-    """Parse `-a key=value` flags with JSON literal coercion for booleans, numbers, and JSON."""
+def _schema_property_types(input_schema: dict[str, Any] | None, key: str) -> set[str]:
+    """Return declared JSON Schema primitive type names for `key` (unwrapping AshAi `input`)."""
+    if not isinstance(input_schema, dict):
+        return set()
+    props = input_schema.get("properties")
+    prop_schema: Any = None
+    if isinstance(props, dict):
+        if key in props:
+            prop_schema = props[key]
+        else:
+            input_obj = props.get("input")
+            if isinstance(input_obj, dict):
+                inner_props = input_obj.get("properties")
+                if isinstance(inner_props, dict) and key in inner_props:
+                    prop_schema = inner_props[key]
+    return _collect_schema_types(prop_schema)
+
+
+def _collect_schema_types(schema: Any) -> set[str]:
+    if not isinstance(schema, dict):
+        return set()
+    found: set[str] = set()
+    declared = schema.get("type")
+    if isinstance(declared, str):
+        found.add(declared)
+    elif isinstance(declared, list):
+        found.update(item for item in declared if isinstance(item, str))
+    for union_key in ("anyOf", "oneOf"):
+        variants = schema.get(union_key)
+        if isinstance(variants, list):
+            for variant in variants:
+                found.update(_collect_schema_types(variant))
+    return found
+
+
+def _is_string_only_schema(field_types: set[str]) -> bool:
+    non_null = field_types - {"null"}
+    return non_null == {"string"}
+
+
+def _needs_schema_disambiguation(pairs: tuple[str, ...]) -> bool:
+    for pair in pairs:
+        _key, sep, raw_value = pair.partition("=")
+        if not sep:
+            continue
+        stripped = raw_value.strip()
+        if not stripped:
+            continue
+        if stripped in ("true", "false", "null"):
+            return True
+        if (
+            stripped[0] in '[{"'
+            or stripped[0].isdigit()
+            or (stripped[0] == "-" and len(stripped) > 1)
+        ):
+            return True
+    return False
+
+
+def _lookup_tool_schema(
+    origin: str, scope_name: str, tool_name: str, timeout_ms: int
+) -> dict[str, Any] | None:
+    """Best-effort fetch of a tool's `inputSchema` so `-a` preserves string-typed fields."""
+    try:
+        listed = list_tools(origin, scope_name, timeout_ms)
+    except CommandError:
+        return None
+    for tool in listed.tools:
+        if tool.get("name") == tool_name:
+            schema = tool.get("inputSchema")
+            return schema if isinstance(schema, dict) else None
+    return None
+
+
+def parse_arg_pairs(
+    pairs: tuple[str, ...],
+    *,
+    literal_pairs: tuple[str, ...] = (),
+    input_schema: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse `-a/--arg` and `-s/--arg-str` flags, rejecting duplicate keys.
+
+    When `input_schema` is provided, fields declared as JSON Schema `string` keep their
+    raw string value instead of coercing words like `false` or numbers like `100`.
+    `-s/--arg-str` always preserves the exact literal string value.
+    """
     parsed: dict[str, Any] = {}
     for pair in pairs:
         key, sep, raw_value = pair.partition("=")
-        if not sep or not key.strip():
+        clean_key = key.strip()
+        if not sep or not clean_key:
             raise UsageError(f"Expected KEY=VALUE for --arg/-a, got {pair!r}.")
-        parsed[key.strip()] = coerce_value(raw_value)
+        if clean_key in parsed:
+            raise UsageError(
+                f"Duplicate argument {clean_key!r}. Pass each key once, or pass a JSON object "
+                "via --input or stdin."
+            )
+        field_types = (
+            _schema_property_types(input_schema, clean_key) if input_schema is not None else None
+        )
+        parsed[clean_key] = coerce_value(raw_value, field_types=field_types)
+    for pair in literal_pairs:
+        key, sep, raw_value = pair.partition("=")
+        clean_key = key.strip()
+        if not sep or not clean_key:
+            raise UsageError(f"Expected KEY=VALUE for --arg-str/-s, got {pair!r}.")
+        if clean_key in parsed:
+            raise UsageError(
+                f"Duplicate argument {clean_key!r}. Pass each key once, or pass a JSON object "
+                "via --input or stdin."
+            )
+        parsed[clean_key] = raw_value
     return parsed
 
 
-def coerce_value(raw: str) -> Any:
-    """Parse JSON literals (`true`, `false`, `null`, numbers, objects, arrays); keep strings."""
+def coerce_value(raw: str, *, field_types: set[str] | None = None) -> Any:
+    """Parse JSON literals (`true`, `false`, `null`, numbers, quoted strings, objects, arrays).
+
+    When `field_types` declares a string-only schema field, returns `raw` verbatim without
+    JSON coercion so literal words like `"false"` or `"100"` never lose their string type.
+    """
+    if field_types is not None and _is_string_only_schema(field_types):
+        return raw
     stripped = raw.strip()
     if stripped in ("true", "false", "null"):
         return json.loads(stripped)
+    if len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"':
+        try:
+            decoded = json.loads(stripped)
+        except ValueError:
+            return raw
+        if isinstance(decoded, str):
+            return decoded
     if stripped and stripped[0] in "[{":
         try:
             return json.loads(stripped)
@@ -516,13 +633,24 @@ def call_command() -> click.Command:
         "args",
         multiple=True,
         metavar="KEY=VALUE",
-        help="Tool argument as KEY=VALUE (repeatable; JSON literals are coerced — "
-        'use --input \'{"amount":"100"}\' or -a \'amount="100"\' for numeric strings).',
+        help="Tool argument as KEY=VALUE (repeatable, unique keys; respects the tool's "
+        "inputSchema so string fields stay strings, and coerces JSON literals otherwise — "
+        'use -s/--arg-str, --input \'{"q":"false"}\', or JSON on stdin for exact literal types).',
+    )
+    @click.option(
+        "-s",
+        "--arg-str",
+        "literal_args",
+        multiple=True,
+        metavar="KEY=VALUE",
+        help="Literal string tool argument as KEY=VALUE (repeatable, unique keys; never coerced "
+        "as JSON, e.g. -s q=false or -s amount=100).",
     )
     @click.option(
         "--input",
         "json_input",
-        help="JSON object of tool arguments (merged before -a overrides).",
+        help="JSON object of tool arguments (recommended for exact types; "
+        "merged before -a/-s overrides).",
     )
     @click.option(
         "--raw-args",
@@ -548,6 +676,7 @@ def call_command() -> click.Command:
         tool_name: str,
         scope: str,
         args: tuple[str, ...],
+        literal_args: tuple[str, ...],
         json_input: str | None,
         raw_args: bool,
         send_tx: bool,
@@ -565,13 +694,22 @@ def call_command() -> click.Command:
             if not isinstance(loaded, dict):
                 raise UsageError("--input must be a JSON object.")
             merged.update(loaded)
-        elif not args and not sys.stdin.isatty():
+        elif not args and not literal_args and not sys.stdin.isatty():
             piped = read_stdin_optional(timeout_ms)
             if piped is not None:
                 if not isinstance(piped, dict):
                     raise UsageError("stdin must hold a JSON object of tool arguments.")
                 merged.update(piped)
-        merged.update(parse_arg_pairs(args))
+        # Validate flag syntax and duplicate keys locally before any optional schema fetch.
+        parse_arg_pairs(args, literal_pairs=literal_args)
+        input_schema = (
+            _lookup_tool_schema(origin, scope, tool_name, timeout_ms)
+            if args and _needs_schema_disambiguation(args)
+            else None
+        )
+        merged.update(
+            parse_arg_pairs(args, literal_pairs=literal_args, input_schema=input_schema)
+        )
 
         result, _authenticated = call_tool(
             origin, scope, tool_name, merged, timeout_ms, raw_args=raw_args
