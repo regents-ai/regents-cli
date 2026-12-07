@@ -26,6 +26,7 @@ from regents_cli.errors import (
     UsageError,
 )
 from regents_cli.feed import feed_command
+from regents_cli.fix import fix_command
 from regents_cli.http import same_origin, unreadable_address
 from regents_cli.overview import overview_command
 from regents_cli.site import BASE_URL_ENV, DEFAULT_ORIGIN, SITE
@@ -64,6 +65,9 @@ Bridge hosted MCP or sandboxed WebMCP to Claude Code, Codex, Cursor, or Antigrav
 
 Check this machine and live regents.sh health:
     regents doctor
+
+Find, preview, apply, and verify a local security or PQC fix:
+    regents fix --target .
 
 Add --help to any command to see what it does."""
 
@@ -153,6 +157,7 @@ def root() -> click.Group:
     group.add_command(mcp_command())
     group.add_command(browser_command())
     group.add_command(defend_group())
+    group.add_command(fix_command())
 
     loaded = _load_plugins(group)
     if "techtree" not in loaded:
@@ -170,9 +175,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     cli = root()
     try:
-        super(RichCommand, cast(RichCommand, cli)).main(
+        result = super(RichCommand, cast(RichCommand, cli)).main(
             args, prog_name="regents", standalone_mode=False
         )
+        if isinstance(result, int) and not isinstance(result, bool):
+            return result
     except click.exceptions.NoArgsIsHelpError as shown:
         click.echo(shown.ctx.get_help() if shown.ctx else "")
     except click.exceptions.Exit as done:

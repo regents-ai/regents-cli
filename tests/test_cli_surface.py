@@ -26,6 +26,7 @@ def test_root_command_surface_is_lean_and_complete(monkeypatch: pytest.MonkeyPat
         "defend",
         "doctor",
         "feed",
+        "fix",
         "mcp",
         "overview",
         "pair",
