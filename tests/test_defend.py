@@ -252,3 +252,131 @@ def test_defend_reproduce_missing_commit_errors_cleanly(
     assert code != 0
     err = json.loads(capsys.readouterr().out)
     assert err["error"]["code"] == "commit_not_found"
+
+
+def test_defend_recipe7_shielded_wallet_invariants_and_reproduction(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Recipe 7 catches all Shielded Wallet Phase 4A fail-closed gaps and reproduces fail->pass."""
+    from regents_cli.defend.recipes import check_shielded_wallet_fail_closed_invariants
+
+    # Verify each distinct invariant class fails closed when vulnerable and passes when fixed.
+    bad_session = (
+        "saved.recovery_rows = self.recovery_rows.clone();\n"
+        "let _ = self.state.save(&saved);\n"
+        "post_isolated_settlement_notice(&url, &cid, &p).await?;\n"
+        "self.ephemeral_vaults.push(rec);\n"
+    )
+    res_session = check_shielded_wallet_fail_closed_invariants(bad_session)
+    assert res_session.status == "fail" and res_session.findings == 2
+    assert "silent-recovery-row-save-drop" in res_session.summary
+    assert "ephemeral-vault-stranded-on-credit-drop" in res_session.summary
+
+    bad_protocol = "#[derive(Deserialize)]\npub struct SweepEphemeralRequest { pub index: u32 }\n"
+    assert (
+        "sweep-ephemeral-unknown-fields"
+        in check_shielded_wallet_fail_closed_invariants(bad_protocol).summary
+    )
+    good_protocol = (
+        "#[derive(Deserialize)]\n#[serde(deny_unknown_fields)]\n"
+        "pub struct SweepEphemeralRequest { pub index: u32 }\n"
+    )
+    assert check_shielded_wallet_fail_closed_invariants(good_protocol).status == "pass"
+
+    bad_swift_multi = (
+        "public enum PrivateSwapQuoteVerifier {}\npublic actor ConsumedSwapQuoteLedger {}\n"
+    )
+    res_multi = check_shielded_wallet_fail_closed_invariants(bad_swift_multi)
+    assert res_multi.status == "fail" and res_multi.findings == 2
+
+    bad_audit = (
+        "public var allCriticalChecksPassing: Bool { opaqueStateFilename && tlsResumptionDisabled }"
+    )
+    assert (
+        "audit-report-unencrypted-or-permissive-pass"
+        in check_shielded_wallet_fail_closed_invariants(bad_audit).summary
+    )
+
+    # End-to-end CLI run + preview + clean-room reproduce on Recipe 7.
+    bad_http = (
+        'if let Ok(proxy_url) = std::env::var("HTTPS_PROXY") {\n'
+        "    builder = builder.proxy(Proxy::https(proxy_url.trim())?);\n"
+        "}\n"
+    )
+    good_http = (
+        'if let Ok(proxy_url) = std::env::var("HTTPS_PROXY") {\n'
+        "    builder = builder.proxy(Proxy::all(proxy_url.trim())?);\n"
+        "}\n"
+    )
+    repo, base_sha = _make_repo(tmp_path, "sw-chaos", "wallet/engine/src/http.rs", bad_http)
+
+    # Audit-only Recipe 7 must refuse --apply.
+    apply_code = app.main(
+        [
+            "defend",
+            "run",
+            "--target",
+            str(repo),
+            "--recipe",
+            "shielded-wallet-fail-closed-invariants",
+            "--file",
+            "wallet/engine/src/http.rs",
+            "--repo-slug",
+            "regents-ai/sw-chaos",
+            "--apply",
+            "--json",
+        ]
+    )
+    assert apply_code != 0
+    _ = capsys.readouterr()
+
+    (repo / "wallet/engine/src/http.rs").write_text(good_http, encoding="utf-8")
+    _git(repo, "add", "wallet/engine/src/http.rs")
+    _git(repo, "commit", "-q", "-m", "enforce Proxy::all")
+    repaired_sha = _git(repo, "rev-parse", "HEAD")
+
+    rec_path = tmp_path / "sw-rec.json"
+    repro_path = tmp_path / "sw-repro.json"
+    assert (
+        app.main(
+            [
+                "defend",
+                "run",
+                "--target",
+                str(repo),
+                "--recipe",
+                "shielded-wallet-fail-closed-invariants",
+                "--file",
+                "wallet/engine/src/http.rs",
+                "--repo-slug",
+                "regents-ai/sw-chaos",
+                "--base-commit",
+                base_sha,
+                "--repaired-commit",
+                repaired_sha,
+                "--out",
+                str(rec_path),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    _ = capsys.readouterr()
+    assert (
+        app.main(
+            [
+                "defend",
+                "reproduce",
+                str(rec_path),
+                "--repo",
+                str(repo),
+                "--out",
+                str(repro_path),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    repro = json.loads(capsys.readouterr().out)
+    assert repro["recorded_check_reproduced"] is True
+    assert repro["repair_effective"] is True
