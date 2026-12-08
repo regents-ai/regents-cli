@@ -3,6 +3,10 @@
 Notable changes to the `regents` command. From 1.0.0 it is the Python package `regents-cli` on
 PyPI; earlier entries describe the TypeScript package `@regentslabs/cli` on npm.
 
+## Unreleased
+
+- **`regents yukon` local benchmark runner & Keyfleet ActiveGraph bridge:** Added `regents yukon run --fleet <id> --task <task#N>` (fail-closed `benchmark.json` `editablePaths` enforcement against `git status`, local `.yukon-basins.jsonl` append, and automatic Keyfleet ActiveGraph `dead_end` logging on failure/rejection or `finding` + optional `keyfleet_workspace_submit_task` on promotion), `regents yukon seed` (idempotent 6-object / 5-link anti-basin sprint seeder), `regents yukon install-skill` (atomic `regents-yukon/SKILL.md` installer across harness roots), and `regents yukon status` (live public `api.yukon.org` frontier standings paired with Keyfleet ActiveGraph counts).
+
 ## 2.0.2 — 2026-12-07
 
 Type-safe `regents call` argument parsing, unified `regents fix` workflow, and Defend Recipe 7:

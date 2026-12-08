@@ -34,6 +34,7 @@ def test_root_command_surface_is_lean_and_complete(monkeypatch: pytest.MonkeyPat
         "tools",
         "tx",
         "whoami",
+        "yukon",
     }
 
 
