@@ -1,5 +1,17 @@
 # Site commands: how a product's commands reach `regents`
 
+> **Architecture Status (`regents-cli 2.0.2`, Dec 2026):** `regents-cli 2.0+` hard-cut over from
+> static `cli/commands.json` and `platforms.lock.json` pins to **live Streamable HTTP MCP and
+> WebMCP discovery** from `https://regents.sh` and `https://chainagent.ai`. Products now expose
+> tools directly through their hosted MCP scopes (`techtree` — 41 tools, `autolaunch` — 27 tools,
+> `keyfleet` — 17 tools, `patchbay` / `patchbay-public`, `docs`, `workspace`, `unified`, and
+> `chainagent-research` — 6 tools / `chainagent-docs` / `chainagent`), discovered live via
+> `regents tools --scope <scope>` and called via `regents call <tool> --scope <scope>` (using
+> schema-aware `-a/--arg`, literal `-s/--arg-str`, `--input '{...}'`, or piped JSON on stdin with
+> `--input` omitted — never pass `--input -`). Local-only workflows (`auth`, `tx send`, `mcp`,
+> `browser`, `defend`, `fix`, `yukon`) stay native in `src/regents_cli/`. The v1.x specification
+> below is preserved for historical reference only.
+
 Every Regent product's commands run from one package, `regents-cli`, as `regents <site> …`.
 The product describes its commands; this repository runs them. This page is what a product
 repository needs: who changes what, how a change travels, how a described command runs, and

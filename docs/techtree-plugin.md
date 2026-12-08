@@ -1,5 +1,21 @@
 # What the Techtree plugin calls
 
+> **Status in `regents-cli 2.0.2` (Dec 2026):**
+> - **Hosted Techtree requires zero plugins:** Stock `regents-cli 2.0.2` exposes all **41** live
+>   Techtree MCP tools directly via `regents tools --scope techtree` and
+>   `regents call <tool> --scope techtree` (for example `techtree_orders_show`,
+>   `techtree_orders_trace`, and `techtree_account_project_package`). Pipe JSON on stdin by
+>   omitting `--input` (never pass `--input -`), or use schema-aware `-a` / literal `-s` flags.
+> - **Local runner split into optional plugin:** Local Docker Climbs, Forge, Uplift, offline
+>   Post-Math signing/verification, and intake archive packing live in the optional
+>   `regents-techtree` package (`packages/regents-techtree/`, installed via
+>   `uv tool install 'regents-cli[techtree]'`) and register under the `regents_cli.plugins`
+>   entry point.
+> - **Cutovers since 1.x:** The publication endpoint cut over from retired `techtree.sh` to
+>   `https://regents.sh/api/v1/techtree/publications`, and `model import-obliteratus` /
+>   `model check-server` were removed in `2.0.0` (only `model login | status | logout` remain).
+>   The table below reflects the original 1.x Hermes plugin contract for historical reference.
+
 The Hermes plugin (Techtree 0f922af, 13 tools) runs `techtree … --json --no-input`. Pointed at
 `regents`, each call becomes `regents techtree … --json`. This lists the calls it makes and the
 answers they give on regents-cli 1.1.0, checked on 2026-09-29.

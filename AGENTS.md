@@ -1,23 +1,33 @@
-# Regents CLI (`regents-cli 2.0.0`)
+# Regents CLI (`regents-cli 2.0.2`)
 
 This repository owns:
-- **`regents-cli`** (`src/regents_cli/`): the lean core `regents` executable (~13 commands, zero static REST specs, live MCP + WebMCP discovery from `https://regents.sh`).
-- **`regents-techtree`** (`packages/regents-techtree/`): optional plugin package discovered via `importlib.metadata.entry_points(group="regents_cli.plugins")` for local Techtree container/filesystem/crypto workflows (Climbs, Forge, Uplift, offline Post-Math signing & proof verification, and intake `.tar.gz` packing).
+- **`regents-cli`** (`src/regents_cli/`): the lean core `regents` executable (16 top-level commands, zero static REST specs, live Streamable HTTP MCP + WebMCP discovery from `https://regents.sh` and `https://chainagent.ai`, offline `regents defend` 7-recipe hardening, guided `regents fix`, and local `regents yukon` benchmark bridge).
+- **`regents-techtree`** (`packages/regents-techtree/`): optional plugin package discovered via `importlib.metadata.entry_points(group="regents_cli.plugins")` for local Techtree container/filesystem/crypto workflows (Climbs, Forge, Uplift, offline Post-Math signing & proof verification, and intake `.tar.gz` packing). Stock `regents-cli 2.0.2` already exposes all **41** live hosted Techtree MCP tools via `--scope techtree` without installing this plugin.
 
 ## Architecture laws
 
-1. **Live discovery, zero vendored REST specs:** Never add static `commands.json`, `platforms.lock.json`, or vendored `openapi.json` / `tool_manifest.json` files back to `src/regents_cli/`. `regents tools`, `regents call`, `regents mcp`, and `regents browser` read directly from live `https://regents.sh` (`/mcp`, `/mcp/<scope>`, `/mcp/server-card`, `/capabilities.json`, and `/api/v1/<product>/capabilities`).
-2. **Core stays minimal and fast:** Only add a core command to `src/regents_cli/` when it requires local machine state or transport that hosted MCP cannot perform (SIWA/PQ keys, passkey helper, Base tx signing, stdio MCP/WebMCP bridges, SSE feed daemon, offline `regents defend`, or thin convenience wrappers like `pair`, `whoami`, `overview`, `brief`, `doctor`).
+1. **Live discovery, zero vendored REST specs:** Never add static `commands.json`, `platforms.lock.json`, or vendored `openapi.json` / `tool_manifest.json` files back to `src/regents_cli/`. `regents tools`, `regents call`, `regents mcp`, and `regents browser` read directly from live `https://regents.sh` and `https://chainagent.ai` (`/mcp`, `/mcp/<scope>`, `/mcp/server-card`, `/capabilities.json`, and `/api/v1/<product>/capabilities`).
+2. **Core stays minimal and fast:** Only add a core command to `src/regents_cli/` when it requires local machine state or transport that hosted MCP cannot perform (SIWA/PQ keys, passkey helper, Base tx signing, stdio MCP/WebMCP bridges, SSE feed daemon, offline `regents defend`, guided `regents fix`, local `regents yukon`, or thin convenience wrappers like `pair`, `whoami`, `overview`, `brief`, `doctor`).
 3. **Hard cutover:** No compatibility aliases, no dual schemas, no silent fallback to retired domains (`techtree.sh`, `patchbay.help`, `keyfleet.ai`).
-4. **Public phrasing:** Keep internal repository/template names out of public docs, help strings, errors, changelogs, and `next_steps`.
-5. **Protected actions:** Never publish to PyPI, push tags, deploy, sign live writes, read `.env*`, or move value without explicit approval from the founder.
+4. **Public phrasing:** Keep internal repository/template names out of public docs, help strings, errors, changelogs, and `next_steps` (enforced by `tests/test_cli_surface.py`).
+5. **CLI `call` argument & stdin contract (`2.0.2`):**
+   - `-a/--arg KEY=VALUE` uses schema-aware coercion (preserving string fields as strings) and rejects duplicate keys; `-s/--arg-str KEY=VALUE` forces literal strings without JSON coercion.
+   - Stdin JSON works automatically when `--input`, `-a`, and `-s` are omitted (`echo '{...}' | regents call <tool> --scope <scope>`). **Never pass `--input -`** — `--input` parses its value directly as JSON and fails on `-`.
+6. **Protected actions:** Never publish to PyPI, push tags, deploy, sign live writes, read `.env*`, or move value without explicit approval from the founder.
+
+## Agentic engineering conventions
+
+- **Clean worktrees & cache hygiene:** Always work in an isolated `git worktree` branched off `origin/main` (never mutate a dirty primary checkout). Never delete git branches when removing temporary worktrees, and delete `.venv` / `.pytest_cache` caches after finishing so local disk stays healthy.
+- **No tight GitHub API polling:** Never run `gh run watch` or tight `gh api` polling loops (preserves GitHub REST API quota across concurrent agent lanes).
+- **Never hand-edit `make check-techtree` receipts:** `packages/regents-techtree/src/regents_techtree/resources/catalog/taskset-validations/*.json` and `release/release-core.json` are cryptographic receipts generated by real Docker `vf-validate` runs. After any engine lock update, regenerate them exclusively via `scripts/techtree/build_fixture_catalog.py` followed by `scripts/techtree/build_release_core.py` on a host with sufficient Docker disk headroom — never patch digests or validation receipts by hand.
+- **Honest Defend proof separation:** Always keep `record_digest` (RFC 8785 tamper-evident ID), `recorded_check_reproduced` (independent check replay), `repair_effective` (`FAIL -> PASS` verification), and 4-state rollout posture (`implemented` / `released` / `active` / `enforced`) distinct. All 7 `regents defend` recipes (including Cloak's Recipe 6 `fail-closed-persistence-and-shield` and Recipe 7 `shielded-wallet-fail-closed-invariants`) must stay covered in `scripts/verify_defend_invariants.py` and `tests/test_defend.py`.
 
 ## Required validation
 
 Run from repository root:
 
 ```sh
-make check          # ruff format, ruff check, mypy --strict, pytest, defend invariants, wheel cap (< 500 KB)
-make check-techtree # verify optional regents-techtree ReleaseCore digests
+make check          # ruff format, ruff check, mypy --strict, pytest, defend invariants (7 recipes, 15 leakage classes), wheel cap (< 500 KB)
+make check-techtree # verify optional regents-techtree ReleaseCore & catalog digests
 make release-check  # full check + isolated wheel install live read-only smoke test against https://regents.sh
 ```

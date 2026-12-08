@@ -1,5 +1,13 @@
 # Techtree re-certification runs for `climb-v0.5.0`
 
+> **Status in `regents-cli 2.0.2` (Dec 2026):** Local Techtree engine/catalog resources now ship
+> in `packages/regents-techtree/` and are verified via `make check-techtree`
+> (`scripts/techtree/verify_release_core.py`). Because `taskset-validations/*.json` and
+> `release-core.json` are cryptographic receipts produced by real Docker `vf-validate` runs,
+> any engine lock update must regenerate them via `scripts/techtree/build_fixture_catalog.py`
+> followed by `scripts/techtree/build_release_core.py` on a host with sufficient Docker disk
+> headroom — never hand-edit validation receipts or ReleaseCore digests.
+
 The Climbs now test agents on `openai/gpt-6-luna` instead of `qwen/qwen3.7-flash`, with Hermes
 0.21.5 and roomier limits, so both Campaigns are new and have never been run against a real
 model. Paid runs certify them. The founder approves each run, with its expected cost, before it

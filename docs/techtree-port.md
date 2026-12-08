@@ -1,5 +1,12 @@
 # Techtree in regents-cli
 
+> **Status in `regents-cli 2.0.2` (Dec 2026):** In `regents-cli 2.0.0+`, the local Techtree runner
+> moved from `src/regents_cli/techtree/` to the optional `regents-techtree` plugin package at
+> `packages/regents-techtree/` (`uv tool install 'regents-cli[techtree]'`). All **41** hosted
+> Techtree MCP tools run directly on stock zero-plugin `regents-cli 2.0.2` via
+> `regents tools --scope techtree` and `regents call <tool> --scope techtree`. This document is
+> kept as the original v0.3.0 → v1.x port record.
+
 Techtree's command line (`techtree`, 0.3.0) moves into `regents` as `regents techtree …`. The
 founder answered the audit's 15 questions on 2026-09-27, all with the recommended option. The
 three audit reports are in `/Users/sean/Documents/regent/artifacts/regents-cli/techtree-audit-2026-09-27/`.

@@ -1,5 +1,10 @@
 # Model substitution: the CLI side
 
+> **Status in `regents-cli 2.0.2` (Dec 2026):** `regents techtree model import-obliteratus` and
+> `regents techtree model check-server` were pruned in `regents-cli 2.0.0` (only `model login`,
+> `model status`, and `model logout` remain in `packages/regents-techtree/`). This file is
+> preserved as a historical contract record.
+
 Techtree's model substitution spec (`docs/spec/model-substitution-v1.md` in the techtree
 repository) sets the contract every repository agrees on. This file records what regents-cli
 builds of it and the two points this side settled with Techtree on 28 Oct 2026.
