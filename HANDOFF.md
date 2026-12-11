@@ -91,6 +91,10 @@ behind a site, and never holds one up (founder, 2026-09-28).
    release since moves it by one, so 1.10.19 is `climb-v0.7.20`. Since 1.10.8 the publish job
    tags `v<version>` on the published commit itself; since 1.10.15 (`3cc224d`) it fetches the
    whole history, so the feature map finds the last release tag.
+   `regents-techtree`, the optional package behind `regents-cli[techtree]`, has its own hand-run
+   workflow, `.github/workflows/publish-techtree.yml`: it also runs `make check-techtree`, so it
+   stops while the packaged ReleaseCore fails that check, and PyPI must trust the workflow
+   (a pending publisher for project `regents-techtree`) before its first run.
 7. 1.8.0 (2026-10-08) signs from the shared SIWA contract `53180b09…6060` (elixir-utils
    `fe3aa1d`); 1.8.1 (2026-10-09, `5479455`, wheel sha256 `e701a2e7…`) explains a bracketed
    IPv6 `NO_PROXY` entry instead of crashing. Changes now wait and ship together, moving the last
