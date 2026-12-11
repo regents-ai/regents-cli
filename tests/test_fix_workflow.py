@@ -55,7 +55,9 @@ def _make_repo(tmp_path: Path, name: str, files: dict[str, str]) -> tuple[Path, 
     return repo, _git(repo, "rev-parse", "HEAD")
 
 
-def _start_cloakdoor_stub(status_code: int = 200) -> tuple[http.server.ThreadingHTTPServer, str]:
+def _start_cloak_incognito_stub(
+    status_code: int = 200,
+) -> tuple[http.server.ThreadingHTTPServer, str]:
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             body = json.dumps({"data": [{"id": "claude-sonnet"}]}).encode("utf-8")
@@ -287,8 +289,8 @@ def test_fix_approve_local_commits_reproduces_and_matches_fix_run_v1_schema(
     assert payload["status"] == "completed"
     assert set(payload["boundaries"]) == {
         "defend_offline_egress_bytes",
-        "cloakdoor_detected",
-        "cloakdoor_url",
+        "cloak_incognito_detected",
+        "cloak_incognito_url",
         "patchbay_discovery_used",
         "siwa_auth_used",
     }
@@ -564,29 +566,29 @@ def test_fix_gate_2_share_with_siwa_sends_only_scrubbed_record(
         assert scan_for_leakage(sent_record) == []
 
 
-def test_fix_require_cloakdoor_guard_succeeds_and_fails_closed(
+def test_fix_require_cloak_incognito_guard_succeeds_and_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     repo, _base = _make_repo(
         tmp_path,
-        "cloakdoor-guard",
+        "cloak-incognito-guard",
         {"Dockerfile": 'FROM node:24-slim\nCMD ["node"]\n'},
     )
     monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
 
-    # 1. Missing env var -> fails closed with cloakdoor_not_active.
+    # 1. Missing env var -> fails closed with cloak_incognito_not_active.
     no_env_code = app.main(
-        ["fix", "--target", str(repo), "--offline-only", "--require-cloakdoor", "--json"]
+        ["fix", "--target", str(repo), "--offline-only", "--require-cloak-incognito", "--json"]
     )
     assert no_env_code == EXIT_FAILED
     no_env_err = json.loads(capsys.readouterr().out)
-    assert no_env_err["error"]["code"] == "cloakdoor_not_active"
+    assert no_env_err["error"]["code"] == "cloak_incognito_not_active"
 
     # 2. Env var matches, but /v1/models returns 503 -> fails closed.
-    bad_server, bad_url = _start_cloakdoor_stub(status_code=503)
+    bad_server, bad_url = _start_cloak_incognito_stub(status_code=503)
     try:
         monkeypatch.setenv("ANTHROPIC_BASE_URL", bad_url)
         bad_code = app.main(
@@ -595,21 +597,21 @@ def test_fix_require_cloakdoor_guard_succeeds_and_fails_closed(
                 "--target",
                 str(repo),
                 "--offline-only",
-                "--require-cloakdoor",
-                "--cloakdoor-url",
+                "--require-cloak-incognito",
+                "--cloak-incognito-url",
                 bad_url,
                 "--json",
             ]
         )
         assert bad_code == EXIT_FAILED
         bad_err = json.loads(capsys.readouterr().out)
-        assert bad_err["error"]["code"] == "cloakdoor_not_active"
+        assert bad_err["error"]["code"] == "cloak_incognito_not_active"
     finally:
         bad_server.shutdown()
         bad_server.server_close()
 
     # 3. Env var matches AND /v1/models answers 200 -> succeeds.
-    ok_server, ok_url = _start_cloakdoor_stub(status_code=200)
+    ok_server, ok_url = _start_cloak_incognito_stub(status_code=200)
     try:
         monkeypatch.setenv("OPENAI_BASE_URL", f"{ok_url}/v1")
         monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
@@ -619,16 +621,16 @@ def test_fix_require_cloakdoor_guard_succeeds_and_fails_closed(
                 "--target",
                 str(repo),
                 "--offline-only",
-                "--require-cloakdoor",
-                "--cloakdoor-url",
+                "--require-cloak-incognito",
+                "--cloak-incognito-url",
                 ok_url,
                 "--json",
             ]
         )
         assert ok_code == 0
         ok_payload = json.loads(capsys.readouterr().out)
-        assert ok_payload["boundaries"]["cloakdoor_detected"] is True
-        assert ok_payload["boundaries"]["cloakdoor_url"] == ok_url
+        assert ok_payload["boundaries"]["cloak_incognito_detected"] is True
+        assert ok_payload["boundaries"]["cloak_incognito_url"] == ok_url
         assert ok_payload["status"] == "awaiting_gate_1_local_approval"
     finally:
         ok_server.shutdown()
@@ -656,5 +658,5 @@ def test_fix_no_findings_and_defend_copy_hardening(
     help_text = capsys.readouterr().out
     assert "private repo code never leaves this machine" not in help_text
     assert "regents defend itself sends zero network bytes" in help_text
-    assert "CloakDoor (127.0.0.1:8742)" in help_text
+    assert "Cloak Incognito (127.0.0.1:8742)" in help_text
     assert os.environ.get("NONEXISTENT_SENTINEL") is None

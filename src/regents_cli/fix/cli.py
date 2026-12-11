@@ -18,14 +18,14 @@ from regents_cli.defend.recipes import RECIPES
 from regents_cli.defend.record import LEAKAGE_RULE_COUNT, RepairRecord
 from regents_cli.errors import EXIT_CANCELLED, EXIT_FAILED, CommandError, UsageError
 from regents_cli.fix.orchestrator import (
-    DEFAULT_CLOAKDOOR_URL,
+    DEFAULT_CLOAK_INCOGNITO_URL,
     FIX_SCHEMA_VERSION,
-    CloakDoorState,
+    CloakIncognitoState,
     FixPlan,
     ShareResult,
     ShareTarget,
     build_suite_reveal,
-    check_cloakdoor,
+    check_cloak_incognito,
     format_repair_record_for_envelope,
     resolve_repo_slug,
     stage_clean_room_reproduce,
@@ -102,8 +102,8 @@ def _build_approval_command(
     lockfile: str | None,
     commit_message: str | None,
     offline_only: bool,
-    require_cloakdoor: bool,
-    cloakdoor_url: str,
+    require_cloak_incognito: bool,
+    cloak_incognito_url: str,
     out_dir: Path | None,
     as_json: bool,
 ) -> list[str]:
@@ -125,10 +125,10 @@ def _build_approval_command(
         cmd.extend(["--commit-message", commit_message])
     if offline_only:
         cmd.append("--offline-only")
-    if require_cloakdoor:
-        cmd.append("--require-cloakdoor")
-    if cloakdoor_url != DEFAULT_CLOAKDOOR_URL:
-        cmd.extend(["--cloakdoor-url", cloakdoor_url])
+    if require_cloak_incognito:
+        cmd.append("--require-cloak-incognito")
+    if cloak_incognito_url != DEFAULT_CLOAK_INCOGNITO_URL:
+        cmd.extend(["--cloak-incognito-url", cloak_incognito_url])
     if out_dir is not None:
         cmd.extend(["--out", str(out_dir)])
     cmd.append("--approve-local")
@@ -138,15 +138,15 @@ def _build_approval_command(
 
 
 def _boundaries_payload(
-    cloakdoor: CloakDoorState,
+    cloak_incognito: CloakIncognitoState,
     *,
     patchbay_used: bool,
     siwa_auth_used: bool,
 ) -> dict[str, Any]:
     return {
         "defend_offline_egress_bytes": 0,
-        "cloakdoor_detected": cloakdoor.detected,
-        "cloakdoor_url": cloakdoor.url,
+        "cloak_incognito_detected": cloak_incognito.detected,
+        "cloak_incognito_url": cloak_incognito.url,
         "patchbay_discovery_used": patchbay_used,
         "siwa_auth_used": siwa_auth_used,
     }
@@ -234,17 +234,20 @@ def fix_command() -> click.Command:
         help="Skip all Patchbay discovery and run strictly offline with zero network egress.",
     )
     @click.option(
-        "--require-cloakdoor",
+        "--require-cloak-incognito",
         is_flag=True,
         default=False,
-        help="Fail closed unless agent env routes through CloakDoor and /v1/models responds 200.",
+        help=(
+            "Fail closed unless agent env routes through Cloak Incognito and /v1/models "
+            "responds 200."
+        ),
     )
     @click.option(
-        "--cloakdoor-url",
+        "--cloak-incognito-url",
         type=str,
-        default=DEFAULT_CLOAKDOOR_URL,
+        default=DEFAULT_CLOAK_INCOGNITO_URL,
         show_default=True,
-        help="Local CloakDoor base URL checked by --require-cloakdoor.",
+        help="Local Cloak Incognito base URL checked by --require-cloak-incognito.",
     )
     @click.option(
         "--out",
@@ -270,7 +273,7 @@ def fix_command() -> click.Command:
         type=click.IntRange(1, 300_000),
         default=DEFAULT_TIMEOUT_MS,
         show_default=True,
-        help="Network timeout in milliseconds for optional Patchbay/CloakDoor/SIWA requests.",
+        help="Network timeout in milliseconds for optional Patchbay/Cloak Incognito/SIWA requests.",
     )
     @click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
     @click.pass_context
@@ -285,8 +288,8 @@ def fix_command() -> click.Command:
         approve_local: bool,
         approve_share: str,
         offline_only: bool,
-        require_cloakdoor: bool,
-        cloakdoor_url: str,
+        require_cloak_incognito: bool,
+        cloak_incognito_url: str,
         out_dir: Path | None,
         repo_slug: str | None,
         base_url: str | None,
@@ -297,11 +300,11 @@ def fix_command() -> click.Command:
         if offline_only and share_choice != "none":
             raise UsageError("--approve-share cannot be combined with --offline-only.")
 
-        # Pre-flight guards: git repository validity + CloakDoor boundary check.
+        # Pre-flight guards: git repository validity + Cloak Incognito boundary check.
         validate_git_repo(target_dir)
-        cloakdoor = check_cloakdoor(
-            cloakdoor_url,
-            require_cloakdoor=require_cloakdoor,
+        cloak_incognito = check_cloak_incognito(
+            cloak_incognito_url,
+            require_cloak_incognito=require_cloak_incognito,
             timeout_ms=timeout_ms,
         )
         site_origin = resolve_origin(base_url) if not offline_only else ""
@@ -331,7 +334,7 @@ def fix_command() -> click.Command:
                 "schema_version": FIX_SCHEMA_VERSION,
                 "status": "no_findings",
                 "boundaries": _boundaries_payload(
-                    cloakdoor,
+                    cloak_incognito,
                     patchbay_used=discovery.patchbay_used,
                     siwa_auth_used=False,
                 ),
@@ -381,8 +384,8 @@ def fix_command() -> click.Command:
                     lockfile=lockfile,
                     commit_message=commit_message,
                     offline_only=offline_only,
-                    require_cloakdoor=require_cloakdoor,
-                    cloakdoor_url=cloakdoor_url,
+                    require_cloak_incognito=require_cloak_incognito,
+                    cloak_incognito_url=cloak_incognito_url,
                     out_dir=out_dir,
                     as_json=as_json,
                 )
@@ -390,7 +393,7 @@ def fix_command() -> click.Command:
                     "schema_version": FIX_SCHEMA_VERSION,
                     "status": "awaiting_gate_1_local_approval",
                     "boundaries": _boundaries_payload(
-                        cloakdoor,
+                        cloak_incognito,
                         patchbay_used=discovery.patchbay_used,
                         siwa_auth_used=False,
                     ),
@@ -435,7 +438,7 @@ def fix_command() -> click.Command:
                 "schema_version": FIX_SCHEMA_VERSION,
                 "status": "reproduction_failed",
                 "boundaries": _boundaries_payload(
-                    cloakdoor,
+                    cloak_incognito,
                     patchbay_used=discovery.patchbay_used,
                     siwa_auth_used=False,
                 ),
@@ -533,7 +536,7 @@ def fix_command() -> click.Command:
             "schema_version": FIX_SCHEMA_VERSION,
             "status": "completed",
             "boundaries": _boundaries_payload(
-                cloakdoor,
+                cloak_incognito,
                 patchbay_used=discovery.patchbay_used,
                 siwa_auth_used=share_result.siwa_auth_used,
             ),

@@ -65,7 +65,7 @@ from regents_cli.next_steps import sign_in
 from regents_cli.site import MCP_SCOPES, SITE
 
 FIX_SCHEMA_VERSION: Final[Literal["regents.fix-run.v1"]] = "regents.fix-run.v1"
-DEFAULT_CLOAKDOOR_URL: Final[str] = "http://127.0.0.1:8742"
+DEFAULT_CLOAK_INCOGNITO_URL: Final[str] = "http://127.0.0.1:8742"
 LOCKFILE_CANDIDATES: Final[tuple[str, ...]] = (
     "Cargo.toml",
     "Cargo.lock",
@@ -118,8 +118,8 @@ _TLS_CONFIG_SUFFIXES: Final[frozenset[str]] = frozenset({".conf", ".cfg"})
 
 
 @dataclass(frozen=True, slots=True)
-class CloakDoorState:
-    """Observed CloakDoor routing status for the invoking agent environment."""
+class CloakIncognitoState:
+    """Observed Cloak Incognito routing status for the invoking agent environment."""
 
     detected: bool
     url: str
@@ -226,32 +226,32 @@ def resolve_repo_slug(target_dir: Path, explicit_slug: str | None = None) -> str
     return candidate
 
 
-def probe_cloakdoor_models(cloakdoor_url: str, timeout_ms: int) -> bool:
-    """Verify local CloakDoor responds HTTP 200 on `GET /v1/models` without system proxies."""
+def probe_cloak_incognito_models(cloak_incognito_url: str, timeout_ms: int) -> bool:
+    """Verify local Cloak Incognito responds HTTP 200 on `GET /v1/models` without system proxies."""
     try:
         with httpx.Client(
             trust_env=False,
             timeout=timeout_ms / 1000,
             follow_redirects=False,
         ) as client:
-            response = client.get(f"{cloakdoor_url}/v1/models")
+            response = client.get(f"{cloak_incognito_url}/v1/models")
     except httpx.HTTPError:
         return False
     return response.status_code == 200
 
 
-def check_cloakdoor(
-    cloakdoor_url: str,
+def check_cloak_incognito(
+    cloak_incognito_url: str,
     *,
-    require_cloakdoor: bool,
+    require_cloak_incognito: bool,
     timeout_ms: int,
-) -> CloakDoorState:
-    """Check agent env vars for CloakDoor routing; probe `/v1/models` when required.
+) -> CloakIncognitoState:
+    """Check agent env vars for Cloak Incognito routing; probe `/v1/models` when required.
 
-    When `require_cloakdoor` is False, this performs zero network calls so offline mode
+    When `require_cloak_incognito` is False, this performs zero network calls so offline mode
     guarantees strict zero-egress execution.
     """
-    normalized = origin(cloakdoor_url, "--cloakdoor-url")
+    normalized = origin(cloak_incognito_url, "--cloak-incognito-url")
     matched_env: str | None = None
     for env_name in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
         env_val = os.environ.get(env_name, "").strip()
@@ -259,8 +259,8 @@ def check_cloakdoor(
             matched_env = env_name
             break
 
-    if not require_cloakdoor:
-        return CloakDoorState(
+    if not require_cloak_incognito:
+        return CloakIncognitoState(
             detected=matched_env is not None,
             url=normalized,
             verified_live=False,
@@ -269,24 +269,24 @@ def check_cloakdoor(
 
     if matched_env is None:
         raise CommandError(
-            "cloakdoor_not_active",
-            "CloakDoor guard failed: neither ANTHROPIC_BASE_URL nor OPENAI_BASE_URL targets "
-            f"{normalized}. Route your coding agent through CloakDoor before running with "
-            "--require-cloakdoor.",
+            "cloak_incognito_not_active",
+            "Cloak Incognito guard failed: neither ANTHROPIC_BASE_URL nor OPENAI_BASE_URL targets "
+            f"{normalized}. Route your coding agent through Cloak Incognito before running with "
+            "--require-cloak-incognito.",
             exit_code=EXIT_FAILED,
-            cloakdoor_url=normalized,
+            cloak_incognito_url=normalized,
         )
 
-    if not probe_cloakdoor_models(normalized, timeout_ms):
+    if not probe_cloak_incognito_models(normalized, timeout_ms):
         raise CommandError(
-            "cloakdoor_not_active",
-            f"CloakDoor guard failed: GET {normalized}/v1/models did not return HTTP 200.",
+            "cloak_incognito_not_active",
+            f"Cloak Incognito guard failed: GET {normalized}/v1/models did not return HTTP 200.",
             exit_code=EXIT_FAILED,
-            cloakdoor_url=normalized,
+            cloak_incognito_url=normalized,
             matched_env=matched_env,
         )
 
-    return CloakDoorState(
+    return CloakIncognitoState(
         detected=True,
         url=normalized,
         verified_live=True,

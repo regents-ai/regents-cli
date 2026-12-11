@@ -2,7 +2,7 @@
 
 Requires local machine state that hosted MCP cannot perform: inspecting local
 `benchmark.json` and `git status` against `editablePaths`, invoking `yukon run`
-on local hardware (such as Apple Silicon Macs behind CloakDoor), updating the
+on local hardware (such as Apple Silicon Macs behind Cloak Incognito), updating the
 local `.yukon-basins.jsonl` ledger, installing `regents-yukon/SKILL.md`, and
 auto-logging outcomes as native Keyfleet ActiveGraph `dead_end` or `finding`
 (+ optional `submit_task`) records.
@@ -994,7 +994,7 @@ def yukon_group() -> click.Group:
             "title": "Anti-Basin Rules, regents-yukon Skill & Dead-End Ledger",
             "body": (
                 f"Install {skill_url}. Read existing ActiveGraph dead_ends before coding, "
-                "route Mac spend through CloakDoor (http://127.0.0.1:8742), and log every "
+                "route Mac spend through Cloak Incognito (http://127.0.0.1:8742), and log every "
                 "rejected run with `regents yukon run --fleet ... --task ...`."
             ),
         }

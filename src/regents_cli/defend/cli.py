@@ -217,7 +217,7 @@ def defend_group() -> click.Group:
         help=(
             "Give your agent a local offline defense job (no remote HTTP/MCP/WebMCP upload "
             "endpoint; regents defend itself sends zero network bytes; run your coding agent "
-            "through CloakDoor (127.0.0.1:8742) to control upstream LLM context): "
+            "through Cloak Incognito (127.0.0.1:8742) to control upstream LLM context): "
             "1) list recipes (`regents defend recipes`), "
             "2) inspect or apply a deterministic repair "
             "(`regents defend run --target <repo> --recipe <id> --file <path> --apply`), "

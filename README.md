@@ -48,7 +48,7 @@ zero CLI lag.
 | `regents mcp [--scope ...]` | Local stdio MCP bridge signing requests to `/mcp` or `/mcp/<scope>` on `regents.sh` or `chainagent.ai` (separate SIWA audiences; never reuses a `regents` receipt on `chainagent.ai`) |
 | `regents browser [--site regents\|chainagent] [--show-browser]` | Local sandboxed Chromium WebMCP signer backed by live capability manifests |
 | `regents defend recipes \| run \| preview \| reproduce` | Offline local security, Post-Math, and Cloak fail-closed hardening (7 recipes) with allowlisted `regents.repair-record.v1` receipts (`recorded_check_reproduced` separated from `repair_effective`) |
-| `regents fix --target <dir>` | Unified single-command local repair workflow (discover → diff preview → commit → clean-room `reproduce` → optional scrubbed Patchbay sharing, with CloakDoor boundary awareness) |
+| `regents fix --target <dir>` | Unified single-command local repair workflow (discover → diff preview → commit → clean-room `reproduce` → optional scrubbed Patchbay sharing, with Cloak Incognito boundary awareness) |
 | `regents yukon run \| seed \| install-skill \| status` | Local Yukon benchmark runner with `editablePaths` checks, `.yukon-basins.jsonl` ledger, and Keyfleet ActiveGraph logging |
 | `regents techtree ...` *(optional plugin)* | Provided by `regents-techtree` (`regents-cli[techtree]`) via the `regents_cli.plugins` entry point |
 
@@ -106,7 +106,7 @@ regents defend run --target . --recipe shielded-wallet-fail-closed-invariants \
 regents defend preview record.json --json
 regents defend reproduce record.json --repo . --out reproduced.json --json
 
-# Or run the guided single-command CloakDoor-aware workflow
+# Or run the guided single-command workflow, with Cloak Incognito boundary awareness
 regents fix --target .
 ```
 

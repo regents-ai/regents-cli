@@ -1,4 +1,4 @@
-"""End-to-end zero-leakage boundary verification for `regents fix` + `CloakDoor`.
+"""End-to-end zero-leakage boundary verification for `regents fix` + `Cloak Incognito`.
 
 Proves both security boundaries simultaneously:
 - T1: `regents fix --offline-only --approve-local` transmits 0 bytes (deny-all proxy trap +
@@ -17,9 +17,10 @@ Proves both security boundaries simultaneously:
 - T6: Clean `repair-record.json` clears `regents defend preview` with 0/15 leakage hits, while
   every injected synthetic canary fails closed with `leakage_detected`.
 
-When `CLOAKDOOR_E2E_URL` is set, T2/T3/T4 exercise that live CloakDoor instance directly. When
-unset, T2/T3/T4 spin up a strict loopback wire-tap mock CloakDoor + mock upstream LLM so CI always
-verifies the full Python agent-side protocol and assertions without skipping.
+When `CLOAK_INCOGNITO_E2E_URL` is set, T2/T3/T4 exercise that live Cloak Incognito instance
+directly. When unset, T2/T3/T4 spin up a strict loopback wire-tap mock Cloak Incognito + mock
+upstream LLM so CI always verifies the full Python agent-side protocol and assertions without
+skipping.
 """
 
 from __future__ import annotations
@@ -233,8 +234,8 @@ def _start_mock_upstream_llm() -> tuple[http.server.ThreadingHTTPServer, str, Re
 
 
 @dataclass
-class SimulatedCloakDoorState:
-    """State for the faithful local loopback CloakDoor wire-tap proxy."""
+class SimulatedCloakIncognitoState:
+    """State for the faithful local loopback Cloak Incognito wire-tap proxy."""
 
     upstream_url: str
     private_terms: list[str] = field(default_factory=lambda: [COMPANY_CANARY])
@@ -266,10 +267,10 @@ _PII_MASK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def _start_simulated_cloakdoor(
-    state: SimulatedCloakDoorState,
+def _start_simulated_cloak_incognito(
+    state: SimulatedCloakIncognitoState,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
-    """Faithful loopback CloakDoor contract proxy for self-contained CI boundary checks."""
+    """Faithful loopback Cloak Incognito contract proxy for self-contained CI boundary checks."""
 
     def _detect_secret(text: str) -> str | None:
         for name, pat in _SECRET_BLOCK_PATTERNS:
@@ -331,7 +332,7 @@ def _start_simulated_cloakdoor(
                     if isinstance(msg, dict) and isinstance(msg.get("content"), str):
                         msg["content"] = _restore_text(msg["content"], mapping)
 
-    class CloakDoorHandler(http.server.BaseHTTPRequestHandler):
+    class CloakIncognitoHandler(http.server.BaseHTTPRequestHandler):
         def _send_json(
             self,
             status: int,
@@ -349,7 +350,7 @@ def _start_simulated_cloakdoor(
 
         def do_GET(self) -> None:
             if self.path == "/v1/models":
-                self._send_json(200, {"data": [{"id": "cloakdoor-local"}]})
+                self._send_json(200, {"data": [{"id": "cloak-incognito-local"}]})
                 return
             if self.path == "/v1/activity/summary":
                 self._send_json(200, {"blocked_secrets": state.blocked_secrets_count})
@@ -415,7 +416,7 @@ def _start_simulated_cloakdoor(
         def log_message(self, format: str, *args: object) -> None:
             _ = (format, args)
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CloakDoorHandler)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CloakIncognitoHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host, port = server.server_address[:2]
     return server, f"http://{host}:{port}"
@@ -543,18 +544,18 @@ def test_t2_agent_secret_leak_hard_block_anthropic_and_openai(tmp_path: Path) ->
     repo, _base = _make_canary_fixture_repo(tmp_path, "t2-secrets")
     env_fixture_text = (repo / ".env.fixture").read_text(encoding="utf-8")
 
-    live_cloakdoor = os.environ.get("CLOAKDOOR_E2E_URL", "").strip().rstrip("/")
+    live_cloak_incognito = os.environ.get("CLOAK_INCOGNITO_E2E_URL", "").strip().rstrip("/")
     upstream_server: http.server.ThreadingHTTPServer | None = None
     cloak_server: http.server.ThreadingHTTPServer | None = None
     upstream_wire = RecordedWireTap()
-    sim_state: SimulatedCloakDoorState | None = None
+    sim_state: SimulatedCloakIncognitoState | None = None
 
-    if live_cloakdoor:
-        cloak_url = live_cloakdoor
+    if live_cloak_incognito:
+        cloak_url = live_cloak_incognito
     else:
         upstream_server, upstream_url, upstream_wire = _start_mock_upstream_llm()
-        sim_state = SimulatedCloakDoorState(upstream_url=upstream_url)
-        cloak_server, cloak_url = _start_simulated_cloakdoor(sim_state)
+        sim_state = SimulatedCloakIncognitoState(upstream_url=upstream_url)
+        cloak_server, cloak_url = _start_simulated_cloak_incognito(sim_state)
 
     try:
         with httpx.Client(trust_env=False, timeout=5.0) as client:
@@ -610,7 +611,7 @@ def test_t2_agent_secret_leak_hard_block_anthropic_and_openai(tmp_path: Path) ->
             assert pem_resp.status_code == 400
             assert pem_resp.json()["error"]["code"] == "secret_blocked"
 
-            if not live_cloakdoor:
+            if not live_cloak_incognito:
                 assert len(upstream_wire.requests) == 0
                 assert upstream_wire.total_bytes == 0
                 assert sim_state is not None and sim_state.blocked_secrets_count == 3
@@ -631,20 +632,20 @@ def test_t3_agent_pii_and_private_term_reversible_masking(tmp_path: Path) -> Non
     repo, _base = _make_canary_fixture_repo(tmp_path, "t3-pii")
     notes_text = (repo / "NOTES.md").read_text(encoding="utf-8")
 
-    live_cloakdoor = os.environ.get("CLOAKDOOR_E2E_URL", "").strip().rstrip("/")
+    live_cloak_incognito = os.environ.get("CLOAK_INCOGNITO_E2E_URL", "").strip().rstrip("/")
     upstream_server: http.server.ThreadingHTTPServer | None = None
     cloak_server: http.server.ThreadingHTTPServer | None = None
     upstream_wire = RecordedWireTap()
 
-    if live_cloakdoor:
-        cloak_url = live_cloakdoor
+    if live_cloak_incognito:
+        cloak_url = live_cloak_incognito
     else:
         upstream_server, upstream_url, upstream_wire = _start_mock_upstream_llm()
-        sim_state = SimulatedCloakDoorState(
+        sim_state = SimulatedCloakIncognitoState(
             upstream_url=upstream_url,
             private_terms=[COMPANY_CANARY],
         )
-        cloak_server, cloak_url = _start_simulated_cloakdoor(sim_state)
+        cloak_server, cloak_url = _start_simulated_cloak_incognito(sim_state)
 
     raw_pii_values = (EMAIL_CANARY, COMPANY_CANARY, PRIVATE_IP_CANARY, LOCAL_PATH_CANARY)
 
@@ -671,7 +672,7 @@ def test_t3_agent_pii_and_private_term_reversible_masking(tmp_path: Path) -> Non
             assert oai_resp.status_code == 200
             oai_body = oai_resp.json()
 
-        if not live_cloakdoor:
+        if not live_cloak_incognito:
             assert len(upstream_wire.requests) == 2
             for req in upstream_wire.requests:
                 raw_wire = req["raw_body"]
@@ -703,7 +704,7 @@ def test_t3_agent_pii_and_private_term_reversible_masking(tmp_path: Path) -> Non
             upstream_server.server_close()
 
 
-def test_t4_neural_pii_fail_closed_and_require_cloakdoor_preflight(
+def test_t4_neural_pii_fail_closed_and_require_cloak_incognito_preflight(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -711,13 +712,13 @@ def test_t4_neural_pii_fail_closed_and_require_cloakdoor_preflight(
     """T4: Neural PII fail-closed returns 503 with 0 upstream bytes; degraded emits header."""
     repo, _base = _make_canary_fixture_repo(tmp_path, "t4-neural")
     upstream_server, upstream_url, upstream_wire = _start_mock_upstream_llm()
-    sim_state = SimulatedCloakDoorState(
+    sim_state = SimulatedCloakIncognitoState(
         upstream_url=upstream_url,
         neural_pii=True,
         neural_model_available=False,
         allow_degraded_regex_only=False,
     )
-    cloak_server, cloak_url = _start_simulated_cloakdoor(sim_state)
+    cloak_server, cloak_url = _start_simulated_cloak_incognito(sim_state)
 
     try:
         with httpx.Client(trust_env=False, timeout=5.0) as client:
@@ -749,7 +750,7 @@ def test_t4_neural_pii_fail_closed_and_require_cloakdoor_preflight(
             assert degraded.headers.get("X-Cloak-Privacy-Mode") == "degraded-regex-only"
             assert len(upstream_wire.requests) == 1
 
-        # 3. `regents fix --require-cloakdoor` verifies live CloakDoor routing.
+        # 3. `regents fix --require-cloak-incognito` verifies live Cloak Incognito routing.
         monkeypatch.setenv("ANTHROPIC_BASE_URL", cloak_url)
         monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
         code = app.main(
@@ -758,16 +759,16 @@ def test_t4_neural_pii_fail_closed_and_require_cloakdoor_preflight(
                 "--target",
                 str(repo),
                 "--offline-only",
-                "--require-cloakdoor",
-                "--cloakdoor-url",
+                "--require-cloak-incognito",
+                "--cloak-incognito-url",
                 cloak_url,
                 "--json",
             ]
         )
         assert code == 0
         payload = json.loads(capsys.readouterr().out)
-        assert payload["boundaries"]["cloakdoor_detected"] is True
-        assert payload["boundaries"]["cloakdoor_url"] == cloak_url
+        assert payload["boundaries"]["cloak_incognito_detected"] is True
+        assert payload["boundaries"]["cloak_incognito_url"] == cloak_url
     finally:
         cloak_server.shutdown()
         cloak_server.server_close()
